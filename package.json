@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-pi-lab",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Raspberry Pi 5 AI lab: SSH into a Pi 5, inspect hardware, provision toolchains, scaffold/deploy/run projects, review circuits, and hand goals to the agent.",
@@ -51,7 +51,7 @@
   ],
   "scripts": {
     "check": "node --check index.js && node --check knowledge.js && node --check client.js",
-    "test": "node tests/host-smoke.mjs && node tests/client-check.mjs && node tests/manifest-check.mjs"
+    "test": "node tests/target-parse.mjs && node tests/host-smoke.mjs && node tests/client-check.mjs && node tests/manifest-check.mjs"
   },
   "dsh": {
     "bundle": {

@@ -140,7 +140,27 @@ window.__ModuleLoader__.load({
       'overview.noRecent': '还没有实验记录。每次执行、部署、运行都会记录在这里。',
       'overview.metrics': '关键指标',
       'connection.title': '连接配置',
-      'connection.subtitle': '本机 OpenSSH 直连树莓派，不需要在开发板上开放端口',
+      'connection.subtitle': '只需一个“用户名@IP”：先探测端口，再复用本机已有的免密登录直接连上',
+      'connection.quickTitle': '连接树莓派',
+      'connection.quickHint': '输入 用户名@IP，例如 pi@192.168.1.50；也可以填 ~/.ssh/config 里的别名',
+      'connection.targetPlaceholder': 'pi@192.168.1.50',
+      'connection.connect': '测试并连接',
+      'connection.onlyTest': '只测试',
+      'connection.probing': '测试中…',
+      'connection.needTarget': '请输入 用户名@IP，例如 pi@192.168.1.50',
+      'connection.localHint': '直接使用本机 {ssh} 与已有的密钥、ssh-agent、~/.ssh/config，不需要在这里重复填写端口和密钥。',
+      'connection.passwordHint': '如果仍然要求输入密码，说明本机还没配免密：先在 PowerShell 里 ssh 一次确认主机指纹，或执行 ssh-copy-id，之后这里就能免密直连。',
+      'connection.advanced': '高级设置（远程目录）',
+      'connection.hideAdvanced': '收起高级设置',
+      'connection.advancedBody': '端口、密钥与别名都可以写在 ~/.ssh/config 里；这里只需要目标地址。',
+      'connection.tcp': 'SSH 端口',
+      'connection.tcpOk': '可达',
+      'connection.tcpBad': '不可达（{reason}）',
+      'connection.currentTarget': '当前连接：{target}',
+      'connection.detected': '本机已发现的候选',
+      'connection.detectedHint': '来自 ~/.ssh/config 与 known_hosts 中端口可达的主机，点一下即可测试。',
+      'connection.fromKnownHosts': 'known_hosts',
+      'connection.fromSshConfig': 'ssh config',
       'connection.profiles': '已保存的配置',
       'connection.empty': '还没有配置。填好右侧表单后保存，再点「连接测试」。',
       'connection.add': '新建配置',
@@ -157,7 +177,6 @@ window.__ModuleLoader__.load({
       'connection.key': '私钥路径',
       'connection.keyHint': '留空使用默认密钥或 ssh-agent；Windows 路径例如 C:\\Users\\you\\.ssh\\id_ed25519',
       'connection.password': '密码（可选）',
-      'connection.passwordHint': '密码登录需要本机有 plink 或 sshpass；更推荐密钥登录',
       'connection.clearPassword': '清除已保存的密码',
       'connection.remoteRoot': '远程实验目录',
       'connection.remoteRootHint': '留空使用 ~/pilab',
@@ -413,7 +432,27 @@ window.__ModuleLoader__.load({
       'overview.noRecent': 'No experiments yet. Every exec, deploy, and run is recorded here.',
       'overview.metrics': 'Key metrics',
       'connection.title': 'Connection',
-      'connection.subtitle': 'The local OpenSSH client reaches the Pi directly; no port is opened on the board',
+      'connection.subtitle': 'One "user@host" is enough: probe the port, then reuse the passwordless login this machine already has',
+      'connection.quickTitle': 'Connect to your board',
+      'connection.quickHint': 'Enter user@IP, e.g. pi@192.168.1.50; a ~/.ssh/config alias also works',
+      'connection.targetPlaceholder': 'pi@192.168.1.50',
+      'connection.connect': 'Test and connect',
+      'connection.onlyTest': 'Test only',
+      'connection.probing': 'Testing…',
+      'connection.needTarget': 'Enter user@IP, e.g. pi@192.168.1.50',
+      'connection.localHint': 'Uses this machine\'s {ssh} with your existing keys, ssh-agent, and ~/.ssh/config; no port or key to retype here.',
+      'connection.passwordHint': 'If it still asks for a password, passwordless login is not set up yet: run ssh once in a terminal to accept the host key, or run ssh-copy-id; after that this connects without a prompt.',
+      'connection.advanced': 'Advanced (remote directory)',
+      'connection.hideAdvanced': 'Hide advanced',
+      'connection.advancedBody': 'Put ports, keys, and aliases in ~/.ssh/config; only the target address is needed here.',
+      'connection.tcp': 'SSH port',
+      'connection.tcpOk': 'reachable',
+      'connection.tcpBad': 'unreachable ({reason})',
+      'connection.currentTarget': 'Current target: {target}',
+      'connection.detected': 'Found on this machine',
+      'connection.detectedHint': 'From ~/.ssh/config and known_hosts hosts that answer on port 22; click one to test it.',
+      'connection.fromKnownHosts': 'known_hosts',
+      'connection.fromSshConfig': 'ssh config',
       'connection.profiles': 'Saved profiles',
       'connection.empty': 'No profiles yet. Fill the form, save, then run the connection test.',
       'connection.add': 'New profile',
@@ -430,7 +469,6 @@ window.__ModuleLoader__.load({
       'connection.key': 'Private key path',
       'connection.keyHint': 'Empty uses the default key or ssh-agent. Windows example: C:\\Users\\you\\.ssh\\id_ed25519',
       'connection.password': 'Password (optional)',
-      'connection.passwordHint': 'Password login needs plink or sshpass locally; key auth is preferred',
       'connection.clearPassword': 'Clear the saved password',
       'connection.remoteRoot': 'Remote lab directory',
       'connection.remoteRootHint': 'Empty uses ~/pilab',
@@ -1513,111 +1551,86 @@ window.__ModuleLoader__.load({
 
     // ── connection ──────────────────────────────────────────────────────────
 
-    const emptyProfile = {
-      id: '',
-      name: '',
-      mode: 'ssh',
-      host: '',
-      port: 22,
-      user: 'pi',
-      keyPath: '',
-      password: '',
-      remoteRoot: '',
-      clearPassword: false,
-    }
-
     function ConnectionTab() {
       const { api, tr, toast, boot, reloadBoot, setBoot, activeProfile } = useLab()
-      const [editing, setEditing] = React.useState(emptyProfile)
+      const [target, setTarget] = React.useState('')
       const [busy, setBusy] = React.useState('')
-      const [result, setResult] = React.useState(null)
-      const [keyInfo, setKeyInfo] = React.useState(null)
+      const [probe, setProbe] = React.useState(null)
+      const [suggestions, setSuggestions] = React.useState(null)
+      const [advanced, setAdvanced] = React.useState(false)
+      const [remoteRoot, setRemoteRoot] = React.useState('')
       const [error, setError] = React.useState(null)
+      const [keyInfo, setKeyInfo] = React.useState(null)
 
       if (!boot) return null
 
       const profiles = boot.profiles || []
-      const savedProfile = profiles.find((item) => item.id === editing.id)
-      const dirty = Boolean(savedProfile) && (
-        savedProfile.name !== editing.name
-        || savedProfile.mode !== editing.mode
-        || savedProfile.host !== editing.host
-        || Number(savedProfile.port) !== Number(editing.port)
-        || (savedProfile.user || '') !== (editing.user || '')
-        || (savedProfile.keyPath || '') !== (editing.keyPath || '')
-        || (savedProfile.remoteRoot || '') !== (editing.remoteRoot || '')
-        || Boolean(editing.password)
-      )
-      const patch = (next) => setEditing((current) => ({ ...current, ...next }))
+      const active = activeProfile
 
-      const selectProfile = (profile) => {
-        setResult(null)
-        setError(null)
-        setEditing({
-          id: profile.id,
-          name: profile.name,
-          mode: profile.mode,
-          host: profile.host,
-          port: profile.port,
-          user: profile.user,
-          keyPath: profile.keyPath,
-          password: '',
-          remoteRoot: profile.remoteRoot || '',
-          clearPassword: false,
-          hasPassword: profile.hasPassword,
-        })
-      }
+      React.useEffect(() => {
+        let cancelled = false
+        api('connection.suggest')
+          .then((data) => {
+            if (!cancelled) setSuggestions(data)
+          })
+          .catch(() => {})
+        return () => {
+          cancelled = true
+        }
+      }, [api])
 
-      const save = async () => {
-        setBusy('save')
+      const connect = async (rawValue) => {
+        const value = String(rawValue === undefined ? target : rawValue).trim()
+        if (value === '') {
+          setError(tr('connection.needTarget'))
+          return
+        }
+        setBusy('probe')
         setError(null)
+        setProbe(null)
         try {
-          const profile = { ...editing }
-          delete profile.hasPassword
-          if (!profile.password) delete profile.password
-          await api('profile.save', { profile })
-          const data = await reloadBoot()
-          if (data) {
-            const saved = (data.profiles || []).find((item) => item.name === editing.name || item.host === editing.host)
-            if (saved) {
-              setEditing((current) => ({ ...current, id: saved.id, password: '', clearPassword: false, hasPassword: saved.hasPassword }))
-            }
+          const data = await api('connection.quickAdd', { target: value, remoteRoot: remoteRoot.trim() || undefined })
+          setProbe(data.probe)
+          if (data.probe.ok) {
+            setTarget(data.probe.target)
+            toast(`${tr('common.online')}: ${(data.probe.login && data.probe.login.model) || ''}`, 'success')
+            await reloadBoot()
+          } else {
+            setError(data.probe.message)
           }
-          toast(tr('connection.saved'), 'success')
         } catch (failure) {
           setError(failure.message)
-          toast(`${tr('toast.error')}: ${failure.message}`, 'error')
         } finally {
           setBusy('')
         }
       }
 
-      const test = async () => {
-        if (!editing.id) {
-          setError(tr('connection.empty'))
+      const onlyProbe = async () => {
+        const value = String(target).trim()
+        if (value === '') {
+          setError(tr('connection.needTarget'))
           return
         }
         setBusy('test')
         setError(null)
-        setResult(null)
+        setProbe(null)
         try {
-          const data = await api('connection.test', { profileId: editing.id })
-          setResult(data)
-          toast(`${tr('common.online')}: ${data.model || data.system || editing.host}`, 'success')
-          await reloadBoot()
+          const data = await api('connection.probe', { target: value })
+          setProbe(data.probe)
+          if (!data.probe.ok) setError(data.probe.message)
         } catch (failure) {
           setError(failure.message)
-          setResult({ error: failure.message })
         } finally {
           setBusy('')
         }
       }
 
-      const activate = async (id) => {
-        setBusy(`activate:${id}`)
+      const useProfile = async (profile) => {
+        setBusy(`use:${profile.id}`)
         try {
-          await api('profile.activate', { id })
+          await api('profile.activate', { id: profile.id })
           await reloadBoot()
+          toast(`${tr('connection.active')}: ${profile.name}`, 'success')
         } catch (failure) {
           toast(failure.message, 'error')
         } finally {
@@ -1631,7 +1644,6 @@ window.__ModuleLoader__.load({
         try {
           const data = await api('profile.delete', { id })
           setBoot((current) => (current ? { ...current, profiles: data.profiles, activeId: data.activeId } : current))
-          if (editing.id === id) setEditing(emptyProfile)
           toast(tr('connection.deleted'), 'success')
         } catch (failure) {
           toast(failure.message, 'error')
@@ -1645,7 +1657,6 @@ window.__ModuleLoader__.load({
         try {
           const data = await api('keygen')
           setKeyInfo(data)
-          patch({ keyPath: data.keyPath })
         } catch (failure) {
           toast(failure.message, 'error')
         } finally {
@@ -1653,113 +1664,131 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const candidateLabel = (item) => (typeof item === 'string' ? item : item.alias)
+
       return h(
         'div',
         { className: 'pl-stack' },
         h(SectionTitle, { title: tr('connection.title'), description: tr('connection.subtitle') }),
+
         h(
-          'div',
-          { className: 'pl-split' },
+          Card,
+          { title: tr('connection.quickTitle'), description: tr('connection.quickHint') },
           h(
-            Card,
+            'form',
             {
-              title: tr('connection.profiles'),
-              actions: h(Btn, { size: 'sm', onClick: () => setEditing({ ...emptyProfile }) }, h(Icon, { name: 'plus', size: 14 }), tr('connection.add')),
+              className: 'pl-connect',
+              onSubmit: (event) => {
+                event.preventDefault()
+                connect()
+              },
             },
-            profiles.length === 0
-              ? h(Empty, { text: tr('connection.empty') })
-              : h(
-                  'ul',
-                  { className: 'pl-profiles' },
-                  ...profiles.map((profile) =>
-                    h(
-                      'li',
-                      { key: profile.id, className: profile.id === editing.id ? 'is-selected' : '', role: 'button', tabIndex: 0, onClick: () => selectProfile(profile), onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectProfile(profile) } } },
-                      h(Dot, { tone: boot.connection && boot.connection[profile.id] && boot.connection[profile.id].ok ? 'success' : 'idle' }),
-                      h('div', { className: 'pl-profile-main' },
-                        h('strong', null, profile.name),
-                        h('span', null, profile.mode === 'alias' ? profile.host : `${profile.user || 'pi'}@${profile.host}:${profile.port}`),
-                      ),
-                      profile.id === boot.activeId ? h(Pill, { tone: 'success' }, tr('connection.active')) : null,
+            h('input', {
+              className: 'pl-connect-input',
+              value: target,
+              placeholder: tr('connection.targetPlaceholder'),
+              spellCheck: false,
+              autoComplete: 'off',
+              'aria-label': tr('connection.quickTitle'),
+              onChange: (event) => setTarget(event.target.value),
+            }),
+            h(Btn, { kind: 'primary', type: 'submit', disabled: busy === 'probe' || target.trim() === '' },
+              busy === 'probe' ? h(Spinner) : h(Icon, { name: 'plug', size: 15 }),
+              busy === 'probe' ? tr('connection.probing') : tr('connection.connect'),
+            ),
+            h(Btn, { onClick: onlyProbe, disabled: Boolean(busy) || target.trim() === '' },
+              busy === 'test' ? h(Spinner) : h(Icon, { name: 'search', size: 15 }),
+              tr('connection.onlyTest'),
+            ),
+          ),
+          h('p', { className: 'pl-muted' }, tr('connection.localHint', { ssh: (boot.local && boot.local.transport) || 'OpenSSH' })),
+          h('p', { className: 'pl-muted' }, tr('connection.passwordHint')),
+          h(
+            'div',
+            { className: 'pl-connect-advanced' },
+            h('button', {
+              type: 'button',
+              className: 'pl-link',
+              onClick: () => setAdvanced(!advanced),
+              'aria-expanded': advanced ? 'true' : 'false',
+            }, advanced ? tr('connection.hideAdvanced') : tr('connection.advanced')),
+          ),
+          advanced
+            ? h('div', { className: 'pl-form' },
+                h(Field, { label: tr('connection.remoteRoot'), hint: tr('connection.remoteRootHint') },
+                  h(TextInput, { value: remoteRoot, onChange: setRemoteRoot, placeholder: '~/pilab' }),
+                ),
+                h('p', { className: 'pl-muted' }, tr('connection.advancedBody')),
+              )
+            : null,
+        ),
+
+        error
+          ? h('div', { className: 'pl-banner pl-banner-error' }, h(Icon, { name: 'alert', size: 15 }), h('span', null, error))
+          : null,
+
+        probe
+          ? h(
+              'div',
+              { className: `pl-probe pl-probe-${probe.ok ? 'ok' : 'bad'}` },
+              h(Dot, { tone: probe.ok ? 'success' : 'error' }),
+              h('div', null,
+                h('strong', null, probe.target),
+                h('span', null, `${tr('connection.tcp')}: ${probe.tcp ? tr('connection.tcpOk') : tr('connection.tcpBad', { reason: probe.tcpReason || '' })}`),
+                probe.ok && probe.login
+                  ? h('span', null, `${probe.login.model || probe.login.system} · ${probe.login.hostname || ''} · ${probe.ms}ms`)
+                  : h('span', null, probe.message || ''),
+              ),
+            )
+          : null,
+
+        h(
+          Card,
+          { title: tr('connection.profiles') },
+          profiles.length === 0
+            ? h(Empty, { text: tr('connection.empty') })
+            : h(
+                'ul',
+                { className: 'pl-profiles' },
+                ...profiles.map((profile) =>
+                  h(
+                    'li',
+                    { key: profile.id, className: profile.id === boot.activeId ? 'is-selected' : '' },
+                    h(Dot, { tone: boot.connection && boot.connection[profile.id] && boot.connection[profile.id].ok ? 'success' : 'idle' }),
+                    h('div', { className: 'pl-profile-main' },
+                      h('strong', null, profile.name),
+                      h('span', null, profile.mode === 'alias' ? profile.host : `${profile.user || 'pi'}@${profile.host}${Number(profile.port) !== 22 ? `:${profile.port}` : ''}`),
                     ),
+                    profile.id === boot.activeId
+                      ? h(Pill, { tone: 'success' }, tr('connection.active'))
+                      : h(Btn, { size: 'sm', onClick: () => useProfile(profile), disabled: Boolean(busy) }, tr('connection.activate')),
+                    h(Btn, { size: 'sm', kind: 'ghost', title: tr('common.delete'), onClick: () => remove(profile.id), disabled: Boolean(busy) },
+                      h(Icon, { name: 'trash', size: 13 })),
                   ),
                 ),
-          ),
-          h(
-            Card,
-            { title: editing.id ? tr('connection.edit') : tr('connection.add') },
-            h(
-              'div',
-              { className: 'pl-form' },
-              h(Field, { label: tr('connection.name') },
-                h(TextInput, { value: editing.name, onChange: (value) => patch({ name: value }), placeholder: 'pi5-lab' }),
               ),
-              h(Field, { label: tr('connection.mode') },
-                h('select', { className: 'pl-input', value: editing.mode, onChange: (event) => patch({ mode: event.target.value }) },
-                  h('option', { value: 'ssh' }, tr('connection.modeSsh')),
-                  h('option', { value: 'alias' }, tr('connection.modeAlias')),
+          active
+            ? h('p', { className: 'pl-muted' }, tr('connection.currentTarget', { target: active.mode === 'alias' ? active.host : `${active.user ? `${active.user}@` : ''}${active.host}` }))
+            : null,
+        ),
+
+        suggestions && (suggestions.sshConfig || []).length + (suggestions.knownHosts || []).length > 0
+          ? h(
+              Card,
+              { title: tr('connection.detected') },
+              h('div', { className: 'pl-chips' },
+                ...(suggestions.sshConfig || []).map((item, index) =>
+                  h('button', { key: `cfg-${index}`, type: 'button', className: 'pl-chip', title: tr('connection.fromSshConfig'), onClick: () => connect(candidateLabel(item)) },
+                    candidateLabel(item)),
+                ),
+                ...(suggestions.knownHosts || []).map((item, index) =>
+                  h('button', { key: `kh-${index}`, type: 'button', className: 'pl-chip', title: tr('connection.fromKnownHosts'), onClick: () => connect(item) }, item),
                 ),
               ),
-              h(Field, { label: editing.mode === 'alias' ? 'SSH alias' : tr('connection.host'), hint: editing.mode === 'alias' ? '~/.ssh/config 里的 Host 名称' : tr('connection.hostHint') },
-                h(TextInput, { value: editing.host, onChange: (value) => patch({ host: value }), placeholder: editing.mode === 'alias' ? 'pi5' : '192.168.1.50' }),
-              ),
-              editing.mode === 'ssh'
-                ? h('div', { className: 'pl-form-row' },
-                    h(Field, { label: tr('connection.port') },
-                      h(TextInput, { value: String(editing.port), type: 'number', onChange: (value) => patch({ port: Number(value) || 22 }) }),
-                    ),
-                    h(Field, { label: tr('connection.user'), hint: tr('connection.userHint') },
-                      h(TextInput, { value: editing.user, onChange: (value) => patch({ user: value }) }),
-                    ),
-                  )
-                : null,
-              editing.mode === 'ssh'
-                ? h(Field, { label: tr('connection.key'), hint: tr('connection.keyHint') },
-                    h(TextInput, { value: editing.keyPath, onChange: (value) => patch({ keyPath: value }) }),
-                  )
-                : null,
-              editing.mode === 'ssh'
-                ? h(Field, { label: tr('connection.password'), hint: tr('connection.passwordHint') },
-                    h(TextInput, {
-                      value: editing.password,
-                      type: 'password',
-                      onChange: (value) => patch({ password: value }),
-                      placeholder: editing.hasPassword ? '已保存（留空保持不变）' : '',
-                    }),
-                    editing.hasPassword
-                      ? h('label', { className: 'pl-checkbox' },
-                          h('input', { type: 'checkbox', checked: Boolean(editing.clearPassword), onChange: (event) => patch({ clearPassword: event.target.checked }) }),
-                          h('span', null, tr('connection.clearPassword')),
-                        )
-                      : null,
-                  )
-                : null,
-              h(Field, { label: tr('connection.remoteRoot'), hint: tr('connection.remoteRootHint') },
-                h(TextInput, { value: editing.remoteRoot, onChange: (value) => patch({ remoteRoot: value }), placeholder: '~/pilab' }),
-              ),
-            ),
-            error ? h('div', { className: 'pl-banner pl-banner-error' }, h(Icon, { name: 'alert', size: 15 }), h('span', null, error)) : null,
-            result && result.ok
-              ? h('div', { className: 'pl-banner pl-banner-success' },
-                  h(Icon, { name: 'check', size: 15 }),
-                  h('span', null, `${result.model || result.system} · ${result.ms}ms · ${result.transport}`),
-                )
-              : null,
-            h('div', { className: 'pl-form-actions' },
-              h(Btn, { kind: 'primary', onClick: save, disabled: busy === 'save' || !editing.host },
-                busy === 'save' ? h(Spinner) : h(Icon, { name: 'save', size: 15 }), tr('common.save')),
-              h(Btn, { onClick: test, disabled: Boolean(busy) || !editing.id || dirty },
-                busy === 'test' ? h(Spinner) : h(Icon, { name: 'plug', size: 15 }), tr('connection.test')),
-              editing.id && editing.id !== boot.activeId
-                ? h(Btn, { onClick: () => activate(editing.id), disabled: Boolean(busy) }, tr('connection.activate'))
-                : null,
-              editing.id
-                ? h(Btn, { kind: 'danger', onClick: () => remove(editing.id), disabled: Boolean(busy) }, h(Icon, { name: 'trash', size: 15 }), tr('common.delete'))
-                : null,
-              dirty ? h('span', { className: 'pl-muted' }, tr('connection.saveFirst')) : null,
-            ),
-          ),
-        ),
+              h('p', { className: 'pl-muted' }, tr('connection.detectedHint')),
+            )
+          : null,
+
         h(
           Card,
           { title: tr('connection.keygen'), description: tr('connection.keygenHint') },
@@ -1777,7 +1806,6 @@ window.__ModuleLoader__.load({
         h(Card, { title: tr('connection.help') }, h('p', { className: 'pl-muted' }, tr('connection.helpBody'))),
       )
     }
-
 
     // ── hardware ────────────────────────────────────────────────────────────
 
@@ -3137,6 +3165,19 @@ window.__ModuleLoader__.load({
 .pl-callout p{margin:0;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
 
 .pl-profiles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.pl-connect{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pl-connect-input{flex:1 1 220px;min-width:0;height:44px;padding:0 14px;border-radius:11px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:15px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;outline:none}
+.pl-connect-input:focus{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent)}
+.pl-connect-advanced{display:flex;justify-content:flex-start;margin-top:6px}
+.pl-link{border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12.5px;cursor:pointer;padding:4px 0}
+.pl-link:hover{text-decoration:underline}
+.pl-probe{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.pl-probe-ok{border-color:var(--dsw-alias-state-success-primary)}
+.pl-probe-bad{border-color:var(--dsw-alias-state-error-primary)}
+.pl-probe>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pl-probe strong{font-size:13px}
+.pl-probe span{font-size:12px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.pl-chip-sub{margin-left:6px;font-size:10.5px;color:var(--dsw-alias-label-secondary);opacity:.8}
 .pl-profiles li{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;cursor:pointer;border:1px solid transparent}
 .pl-profiles li:hover{background:var(--dsw-alias-bg-layer-2)}
 .pl-profiles li.is-selected{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}

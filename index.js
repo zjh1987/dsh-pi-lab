@@ -12,6 +12,7 @@
  */
 import { promises as fsp } from 'node:fs'
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -227,23 +228,106 @@ function publicProfile(profile) {
   return { ...rest, hasPassword: typeof password === 'string' && password !== '' }
 }
 
+/**
+ * Parse what the user actually has: `user@192.168.1.50`, `192.168.1.50`,
+ * `user@host:2222`, a plain `~/.ssh/config` alias, or `user@host -p 2222`.
+ * Everything else (port, key, identity) is left to the local OpenSSH client.
+ */
+function parseTarget(raw) {
+  let text = String(raw ?? '').trim()
+  if (text === '') return null
+  const sshPrefixed = /^ssh\s+/i.test(text)
+  text = text.replace(/^ssh\s+/i, '').replace(/^"|"$/g, '').trim()
+  let flagPort = 0
+  const flagPortMatch = /\s-p\s+(\d{1,5})\s*$/.exec(text)
+  if (flagPortMatch) {
+    flagPort = Number(flagPortMatch[1])
+    text = text.slice(0, flagPortMatch.index).trim()
+  }
+  if (sshPrefixed || /\s/.test(text)) {
+    const trimmed = text.replace(/\s+-(?:i|l|o)\s+\S+\s*$/, '').trim()
+    const only = /^(?:\d{1,3}\.){3}\d{1,3}$|^[A-Za-z0-9._\-]+@[A-Za-z0-9._\-]+(?::\d+)?$|^[A-Za-z0-9._\-]+$/.test(trimmed)
+    if (!only) return null
+  }
+  const beforeSpace = text.split(/\s+/)[0] || ''
+  if (beforeSpace !== '') text = beforeSpace
+  let user = ''
+  let rest = text
+  const at = text.lastIndexOf('@')
+  if (at > 0) {
+    user = text.slice(0, at)
+    rest = text.slice(at + 1)
+  }
+  let host = rest
+  let port = 22
+  const bracketed = /^\[(.+)\](?::(\d+))?$/.exec(rest)
+  if (bracketed) {
+    host = bracketed[1]
+    if (bracketed[2]) port = Number(bracketed[2])
+  } else if (rest.split(':').length === 2 && /^\d+$/.test(rest.split(':')[1])) {
+    const [name, value] = rest.split(':')
+    host = name
+    port = Number(value)
+  }
+  if (flagPort > 0) port = flagPort
+  host = host.replace(/\/+$/, '')
+  if (host === '' || !/^[A-Za-z0-9._:\-[\]]+$/.test(host)) return null
+  if (user !== '' && !/^[A-Za-z0-9._\-]+$/.test(user)) return null
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null
+  return { user, host, port }
+}
+
+function targetLabel(profile) {
+  if (!profile) return ''
+  if (profile.mode === 'alias') return profile.host
+  const base = profile.user ? `${profile.user}@${profile.host}` : profile.host
+  return Number(profile.port) && Number(profile.port) !== 22 ? `${base}:${profile.port}` : base
+}
+
 function normalizeProfileInput(input) {
   const value = input && typeof input === 'object' ? input : {}
-  const mode = value.mode === 'alias' ? 'alias' : 'ssh'
-  const host = String(value.host ?? '').trim()
-  if (host === '') throw new LabError('PROFILE_HOST', '请填写树莓派的 IP 地址或 SSH 别名')
-  if (host.length > 255) throw new LabError('PROFILE_HOST', '主机名过长')
-  const name = String(value.name ?? '').trim() || host
+  const rawTarget = String(value.target ?? '').trim()
+  const parsed = rawTarget === '' ? null : parseTarget(rawTarget)
+  const looksLikeAlias = parsed !== null
+    && rawTarget.indexOf('@') < 0
+    && !rawTarget.includes(':')
+    && !/^(?:\d{1,3}\.){3}\d{1,3}$/.test(parsed.host)
+    && !value.user
+    && !value.port
+  const mode = value.mode === 'alias' || looksLikeAlias ? 'alias' : (value.mode === 'ssh' ? 'ssh' : 'ssh')
+  let host = parsed ? parsed.host : String(value.host ?? '').trim()
+  const user = parsed ? parsed.user : String(value.user ?? '').trim()
+  const port = parsed ? parsed.port : Number(value.port ?? 22)
+  if (host === '' && rawTarget !== '') host = rawTarget
+  if (host === '') throw new LabError('PROFILE_TARGET', '请输入连接目标，例如 pi@192.168.1.50')
+  if (host.length > 255) throw new LabError('PROFILE_TARGET', '主机名过长')
+  const name = String(value.name ?? '').trim() || (user ? `${user}@${host}` : host)
   if (name.length > 80) throw new LabError('PROFILE_NAME', '名称过长')
-  const port = mode === 'alias' ? 22 : Number(value.port ?? 22)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new LabError('PROFILE_PORT', '端口必须在 1–65535 之间')
-  const user = String(value.user ?? '').trim()
   if (user.length > 64) throw new LabError('PROFILE_USER', '用户名过长')
   const keyPath = String(value.keyPath ?? '').trim()
   if (keyPath.length > 500) throw new LabError('PROFILE_KEY', '密钥路径过长')
   const remoteRoot = String(value.remoteRoot ?? '').trim()
   if (remoteRoot.length > 300) throw new LabError('PROFILE_ROOT', '远程目录过长')
   return { mode, host, name, port, user, keyPath, remoteRoot }
+}
+
+/** Build a profile from user@host without saving it, for a one-shot test. */
+function transientProfile(rawTarget) {
+  const parsed = parseTarget(rawTarget)
+  if (!parsed) throw new LabError('PROFILE_TARGET', '无法识别连接目标，请用 用户名@IP 的形式，例如 pi@192.168.1.50')
+  return {
+    id: `transient-${parsed.host}-${parsed.port}`,
+    mode: 'ssh',
+    host: parsed.host,
+    user: parsed.user,
+    port: parsed.port,
+    name: parsed.user ? `${parsed.user}@${parsed.host}` : parsed.host,
+    keyPath: '',
+    remoteRoot: '',
+    password: '',
+    transient: true,
+  }
 }
 
 async function saveProfile(input) {
@@ -293,9 +377,69 @@ async function activeProfile() {
   const store = await loadStore()
   const profile = store.profiles.find((item) => item.id === store.activeId) ?? store.profiles[0]
   if (!profile) {
-    throw new LabError('NO_PROFILE', '还没有连接配置：请在 Pi Lab 面板的「连接」页填写树莓派 IP、用户名和密钥，或先保存一个配置', 409)
+    throw new LabError('NO_PROFILE', '还没有连接目标：在 Pi Lab 的「连接」页输入 用户名@IP 并点「测试并连接」即可，测通后会自动保存', 409)
   }
   return profile
+}
+
+/** Every entry in ~/.ssh/config: Host aliases plus the HostName/User/Port hints. */
+async function readSshConfigHosts() {
+  const configPath = path.join(os.homedir(), '.ssh', 'config')
+  let text = ''
+  try {
+    text = await fsp.readFile(configPath, 'utf8')
+  } catch {
+    return []
+  }
+  const hosts = []
+  let current = null
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line === '' || line.startsWith('#')) continue
+    const match = /^(\S+)\s+(.+)$/.exec(line)
+    if (!match) continue
+    const key = match[1].toLowerCase()
+    const value = match[2].trim()
+    if (key === 'host') {
+      const alias = value.split(/\s+/)[0]
+      if (alias === '' || alias.includes('*') || alias.includes('?')) {
+        current = null
+        continue
+      }
+      current = { alias, hostName: '', user: '', port: 22 }
+      hosts.push(current)
+    } else if (current) {
+      if (key === 'hostname') current.hostName = value
+      else if (key === 'user') current.user = value
+      else if (key === 'port') current.port = Number(value) || 22
+    }
+  }
+  return hosts.slice(0, 40)
+}
+
+/** Hosts already in known_hosts that answer on the SSH port — likely candidates. */
+async function suggestLocalTargets() {
+  const knownPath = path.join(os.homedir(), '.ssh', 'known_hosts')
+  const hosts = new Set()
+  try {
+    const text = await fsp.readFile(knownPath, 'utf8')
+    for (const line of text.split(/\r?\n/)) {
+      if (line.trim() === '' || line.startsWith('#') || line.startsWith('|')) continue
+      const first = line.split(/\s+/)[0] || ''
+      for (const candidate of first.split(',')) {
+        const host = candidate.replace(/^\[|\](?::\d+)?$/g, '').split(':')[0]
+        if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || host.endsWith('.local')) hosts.add(host)
+      }
+      if (hosts.size >= 24) break
+    }
+  } catch {
+    return []
+  }
+  const results = await Promise.all([...hosts].map(async (host) => {
+    const probe = await probePort(host, 22, 1200)
+    return probe.ok ? host : null
+  }))
+  return results.filter(Boolean).slice(0, 12)
 }
 
 const connections = new Map()
@@ -371,11 +515,11 @@ async function buildRunner(profile) {
     }
     throw new LabError(
       'PASSWORD_UNSUPPORTED',
-      '密码登录需要本机有 plink（PuTTY）或 sshpass。更推荐改成密钥登录：在「连接」页点「生成密钥」，把公钥追加到树莓派的 ~/.ssh/authorized_keys。',
+      '密码登录需要本机有 plink（PuTTY）或 sshpass；更推荐在这台电脑上配一次免密登录（ssh 一次确认指纹、或 ssh-copy-id），之后就不必再输入密码。',
       409,
     )
   }
-  return { bin: 'ssh', args: [...sshOptions(profile), targetOf(profile)], separator: '--', label: 'ssh' }
+  return { bin: 'ssh', args: [...sshOptions(profile), targetOf(profile)], separator: null, label: 'ssh' }
 }
 
 function runCapture(bin, args, options = {}) {
@@ -422,7 +566,7 @@ function runCapture(bin, args, options = {}) {
 async function sshRun(profile, command, options = {}) {
   const runner = await buildRunner(profile)
   const args = [...runner.args]
-  if (runner.separator) args.push(runner.separator)
+  if (runner.separator === '--' && process.platform !== 'win32') args.push('--')
   args.push(command)
   const result = await runCapture(runner.bin, args, options)
   if (result.code === 255) {
@@ -470,7 +614,7 @@ async function uploadText(profile, remotePath, content) {
   if (mkdir.code !== 0) throw new LabError('UPLOAD_FAILED', `无法创建远程目录 ${dir}：${mkdir.stderr.trim()}`, 502)
   const runner = await buildRunner(profile)
   const args = [...runner.args]
-  if (runner.separator) args.push(runner.separator)
+  if (runner.separator === '--' && process.platform !== 'win32') args.push('--')
   args.push(`cat > ${shellQuote(remotePath)}`)
   const result = await runCapture(runner.bin, args, {
     timeoutMs: 45_000,
@@ -1130,6 +1274,72 @@ async function testConnection(profile) {
   }
 }
 
+/** Cheap TCP check on the SSH port so the panel can say "host reachable" first. */
+function probePort(host, port, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    const socket = new net.Socket()
+    const finish = (ok, reason) => {
+      try {
+        socket.destroy()
+      } catch {}
+      resolve({ ok, reason: reason || '' })
+    }
+    socket.setTimeout(timeoutMs)
+    socket.once('connect', () => finish(true, 'connected'))
+    socket.once('timeout', () => finish(false, 'timeout'))
+    socket.once('error', (error) => finish(false, error && error.code ? error.code : String(error)))
+    try {
+      socket.connect(port, host)
+    } catch (error) {
+      finish(false, error instanceof Error ? error.message : String(error))
+    }
+  })
+}
+
+/**
+ * Resolve a connection target without requiring a saved profile, then run the
+ * cheapest useful check: port reachability first, a real SSH login second.
+ */
+async function quickProbe(rawTarget) {
+  const profile = transientProfile(rawTarget)
+  const started = Date.now()
+  const tcp = await probePort(profile.host, profile.port, 4500)
+  const base = {
+    target: targetLabel(profile),
+    host: profile.host,
+    port: profile.port,
+    tcp: tcp.ok,
+    tcpReason: tcp.reason,
+    ms: 0,
+  }
+  if (!tcp.ok) {
+    return {
+      ...base,
+      ok: false,
+      stage: 'network',
+      message: `连不上 ${profile.host}:${profile.port}（${tcp.reason}）：检查 IP、是否同一网络、树莓派是否开机并开启 SSH`,
+      ms: Date.now() - started,
+    }
+  }
+  try {
+    const login = await testConnection(profile)
+    return { ...base, ok: true, stage: 'login', login, needsApproval: false, profile: publicProfile(profile), ms: Date.now() - started }
+  } catch (error) {
+    const message = error instanceof LabError ? error.message : String(error)
+    const blocked = /host key|known_hosts|Permission denied|BatchMode|publickey|password|authenticity/i.test(message)
+    return {
+      ...base,
+      ok: false,
+      stage: blocked ? 'login' : 'ssh',
+      needsApproval: blocked,
+      message: blocked
+        ? `端口已通，但本机还没有对 ${profile.host} 的免密登录：${truncate(message, 200)}。先在 PowerShell 里 ssh 一次确认指纹，或执行 ssh-copy-id，之后这里就能免密直连。`
+        : `端口已通，SSH 握手失败：${truncate(message, 200)}`,
+      ms: Date.now() - started,
+    }
+  }
+}
+
 async function resolveProfile(id) {
   if (typeof id === 'string' && id !== '') {
     const store = await loadStore()
@@ -1224,9 +1434,11 @@ const TOOL_DEFINITION = {
     properties: {
       action: {
         type: 'string',
-        enum: ['status', 'diagnose', 'exec', 'gpio', 'i2c', 'packs', 'install', 'profiles', 'projects', 'create', 'deploy', 'run', 'log', 'stop', 'recipe', 'review', 'knowledge', 'setup'],
-        description: 'status = board snapshot plus checks; diagnose = checks only; exec = shell command; gpio = read/write one pin; i2c = scan; packs/install = toolchains; projects/create/deploy/run/log/stop = project lifecycle; recipe = wiring and code for a template; review = circuit rules; knowledge = pinout or module guide; setup = key/connection help.',
+        enum: ['connect', 'status', 'diagnose', 'exec', 'gpio', 'i2c', 'packs', 'install', 'profiles', 'projects', 'create', 'deploy', 'run', 'log', 'stop', 'recipe', 'review', 'knowledge', 'setup'],
+        description: 'connect = test and save a user@host target; status = board snapshot plus checks; diagnose = checks only; exec = shell command; gpio = read/write one pin; i2c = scan; packs/install = toolchains; projects/create/deploy/run/log/stop = project lifecycle; recipe = wiring and code for a template; review = circuit rules; knowledge = pinout or module guide; setup = key/connection help.',
       },
+      target: { type: 'string', description: 'Connection target for action "connect", e.g. "pi@192.168.1.50" or a ~/.ssh/config alias.' },
+      save: { type: 'boolean', description: 'For action "connect": save the target as the active profile when it works (default true).' },
       profileId: { type: 'string', description: 'Connection profile id; omit to use the active one.' },
       command: { type: 'string', description: 'Shell command for action "exec". Runs on the Pi over SSH.' },
       confirm: { type: 'boolean', description: 'Set true only after the user explicitly approved a command that returned CONFIRM_REQUIRED.' },
@@ -1277,16 +1489,18 @@ async function runTool(args) {
       const store = await loadStore()
       return {
         text: [
-          `本机已生成/复用密钥：${key.keyPath}`,
-          '在树莓派上执行下面这行（首次可用密码或直接登录后粘贴）：',
+          '最快的做法：调用 action "connect" 并传 target，例如 target: "pi@192.168.1.50"；',
+          '平台会先探测 22 端口，再尝试本机已有的免密登录，成功后自动保存为该连接。',
+          '',
+          `如果仍提示免密登录失败，本机已生成/复用密钥：${key.keyPath}`,
+          '在树莓派上执行下面这行（首次可先密码登录再粘贴）：',
           key.remoteCommand,
           '',
           `公钥内容：${key.publicKey}`,
           '',
           store.profiles.length
-            ? `已保存配置：${store.profiles.map((item) => `${item.name}（${item.mode === 'alias' ? item.host : `${item.user || 'pi'}@${item.host}:${item.port}`}）`).join('；')}`
-            : '还没有连接配置。请让用户在 Pi Lab 面板的「连接」页填写 IP、用户名和这把密钥，或调用 action "profiles"。',
-          '然后在 Pi Lab 面板点「连接测试」。',
+            ? `已保存配置：${store.profiles.map((item) => `${item.name}（${targetLabel(item)}）`).join('；')}`
+            : '还没有连接配置。',
         ].join('\n'),
       }
     }
@@ -1354,6 +1568,31 @@ async function runTool(args) {
       const created = await createProject({ name: args?.name, recipeId: args?.recipeId, params: args?.params })
       await appendExperiment({ profile: 'local', op: 'create', command: args?.name, ok: true })
       return { text: `已创建项目 ${created.meta.name}（配方 ${created.meta.recipeId}），文件：${created.files.map((file) => file.path).join(', ')}。连接开发板后可用 action "deploy" 或 "run"。` }
+    }
+
+    if (action === 'connect') {
+      const target = String(args?.target || '').trim()
+      if (target === '') throw new LabError('PROFILE_TARGET', '请提供 用户名@IP，例如 pi@192.168.1.50')
+      const probe = await quickProbe(target)
+      if (probe.ok && args?.save !== false) {
+        const saved = await saveProfile({ target })
+        await activateProfile(saved.id)
+        await appendExperiment({ profile: 'local', op: 'connect', command: target, ok: true })
+        return {
+          text: [
+            `已连通并保存为当前连接：${probe.target}`,
+            `系统：${probe.login.system}    型号：${probe.login.model || '未知'}    主机名：${probe.login.hostname}`,
+            `耗时 ${probe.ms}ms，传输方式 ${probe.login.transport}`,
+            '下一步可以调用 status 读取开发板状态。',
+          ].join('\n'),
+        }
+      }
+      return {
+        text: [
+          probe.ok ? `连通但未保存：${probe.target}` : `连接失败（阶段：${probe.stage}）：${probe.message}`,
+          probe.tcp ? 'TCP 22 端口可达。' : 'TCP 22 端口不可达。',
+        ].join('\n'),
+      }
     }
 
     const profile = await resolveProfile(args?.profileId)
@@ -1609,6 +1848,11 @@ async function bootstrap(ctx) {
     stateDir: stateDir(),
     runtime: { platform: process.platform, node: process.version },
     models,
+    local: {
+      hasKey: (await pathExists(path.join(os.homedir(), '.ssh', 'id_ed25519'))) || (await pathExists(path.join(os.homedir(), '.ssh', 'id_rsa'))),
+      hasConfig: await pathExists(path.join(os.homedir(), '.ssh', 'config')),
+      transport: process.platform === 'win32' ? 'OpenSSH for Windows' : 'OpenSSH',
+    },
   }
 }
 
@@ -1620,6 +1864,24 @@ async function runOperation(ctx, op, body, agent) {
       return await deleteProfile(String(body.id || ''))
     case 'profile.activate':
       return await activateProfile(String(body.id || ''))
+    case 'connection.probe':
+      return { probe: await quickProbe(body.target) }
+    case 'connection.quickAdd': {
+      const probe = await quickProbe(body.target)
+      if (!probe.ok) return { probe, saved: null }
+      const profile = await saveProfile({
+        target: body.target,
+        name: body.name,
+        remoteRoot: body.remoteRoot,
+        keyPath: body.keyPath,
+      })
+      await activateProfile(profile.id)
+      return { probe: { ...probe, profile }, saved: publicProfile(profile) }
+    }
+    case 'connection.suggest': {
+      const [sshConfig, known] = await Promise.all([readSshConfigHosts(), suggestLocalTargets()])
+      return { sshConfig, knownHosts: known }
+    }
     case 'connection.test': {
       const profile = await resolveProfile(body.profileId)
       const result = await testConnection(profile)

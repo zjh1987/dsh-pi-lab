@@ -21,8 +21,10 @@ review a wiring plan, and switch models from the catalog you already have.
   returns to the original interface.
 - **Model picker** — the composer shows the session model and lets you switch to
   any model advertised by the installed providers, validated before selection.
-- **Connection** — IP or `~/.ssh/config` alias, key auth, optional password auth
-  through `plink`/`sshpass`, connection test, local ed25519 key generation.
+- **Connection** — one `user@host` field: TCP probe first, then a real SSH login
+  through the local OpenSSH client, reusing existing keys, `ssh-agent`, and
+  `~/.ssh/config`; reachable hosts are suggested automatically and a successful
+  test is saved as the active profile.
 - **Board diagnostics** — model, OS, kernel, uptime, load, memory, disk, thermal
   zone, throttling and undervoltage flags, network, I2C/SPI/UART, camera,
   running services, Python packages, venv, and tool versions. Each item is
@@ -47,10 +49,9 @@ review a wiring plan, and switch models from the catalog you already have.
 - DeepSeek Harness with plugin support. Verified against `0.2.2-rc.5`.
 - An OpenSSH client on the machine running DSH (Windows 10/11 ships one).
 - A Raspberry Pi 5 with SSH enabled, on the same network.
-- Key authentication is recommended. Password login needs `plink` (PuTTY) or
-  `sshpass` locally, because OpenSSH cannot take a password non-interactively.
-- Installing packs needs passwordless `sudo` on the Pi. Without it the platform
-  lists the exact commands to run by hand.
+- Passwordless SSH is recommended: if `ssh user@host` already works from your
+  terminal without a prompt, Pi Lab reuses exactly that (your keys, `ssh-agent`,
+  and `~/.ssh/config`). Nothing else needs to be configured in the plugin.
 
 ## Install
 
@@ -61,6 +62,28 @@ review a wiring plan, and switch models from the catalog you already have.
 4. Click **Pi Lab** at the sidebar foot (beside Settings).
 
 There is no build step, no `npm install`, and no runtime dependency.
+
+## Connect in one field
+
+The **Connection** tab needs a single value — `user@host`, for example
+`pi@192.168.1.50`. A `~/.ssh/config` alias works too, and `host:2222` or
+`user@host -p 2222` are accepted.
+
+1. Type the target and press **Test and connect**.
+2. Pi Lab first probes TCP port 22, then runs a real SSH login using the local
+   OpenSSH client, so existing keys, `ssh-agent`, and `~/.ssh/config` all apply.
+3. On success the target is saved as the active profile. On failure the panel
+   says which stage failed: network, or login (`passwordless SSH is not set up
+   yet`).
+
+Hosts from `~/.ssh/config` and `known_hosts` that answer on port 22 are offered
+as one-click suggestions, so a machine you already use is usually one click
+away. Ports, keys, and identity files belong in `~/.ssh/config`; only the remote
+lab directory is an optional advanced setting.
+
+If passwordless login is missing, run `ssh user@host` once in a terminal to
+accept the host key and complete the login, or run `ssh-copy-id user@host`; Pi
+Lab deliberately does not collect passwords through a dialog.
 
 ## Quick start
 

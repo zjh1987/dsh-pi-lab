@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+
+- One-field connection: type `user@host` (or a `~/.ssh/config` alias) and
+  **Test and connect** probes TCP 22, runs a real login through the local
+  OpenSSH client, then saves the target as the active profile.
+- Target parsing accepts `user@host`, bare host, `host:2222`,
+  `user@host -p 2222`, and `ssh user@host` forms.
+- Automatic candidates: `~/.ssh/config` aliases plus `known_hosts` hosts that
+  answer on port 22, offered as one-click buttons.
+- `connection.probe`, `connection.quickAdd`, and `connection.suggest` API
+  operations, and a `connect` action on the `pi_lab` agent tool.
+- Failure messages name the stage (network vs. login) and explain how to finish
+  passwordless setup.
+
+### Changed
+
+- The connection tab no longer asks for name, mode, port, user, key path,
+  password, and remote directory up front; only the target is required and the
+  remote directory is an optional advanced field.
+- SSH is invoked without an argv `--` separator on Windows, where OpenSSH keeps
+  it as a literal argument.
+
+### Fixed
+
+- The GUI never opened the lab because the launcher read the open-state object
+  as a boolean.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

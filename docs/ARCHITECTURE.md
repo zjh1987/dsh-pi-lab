@@ -37,8 +37,9 @@ Internally it is organised as:
 
 | Area | What it does |
 | --- | --- |
-| Profiles | `profiles.json`, optional password, validation, active profile |
+| Profiles | `profiles.json`, `parseTarget()` for `user@host`, validation, active profile |
 | Transport | builds `ssh`/`plink`/`sshpass` argv, captures bounded output, marks connection state |
+| Reachability | `probePort()` gives the cheap TCP answer the panel shows before any login |
 | Status | one Python script over SSH returns JSON; the Host parses it and derives checks |
 | Pins and buses | `pinctrl`/`raspi-gpio`, `i2cdetect`, with a one-shot passwordless-sudo retry |
 | Packs | ordered `apt`/`pip` steps, sudo probe, per-step results |
@@ -60,7 +61,10 @@ defaults, recent experiments, state directory, and runtime facts.
 | Operation | Purpose |
 | --- | --- |
 | `profile.save` / `profile.delete` / `profile.activate` | profile lifecycle |
-| `connection.test` | run a banner check over SSH |
+| `connection.probe` | parse `user@host`, probe TCP 22, then attempt a real SSH login without saving |
+| `connection.quickAdd` | probe, and on success save the target as the active profile |
+| `connection.suggest` | `~/.ssh/config` aliases plus `known_hosts` hosts reachable on port 22 |
+| `connection.test` | run a banner check over SSH for a saved profile |
 | `status` | light or deep board snapshot plus diagnosis |
 | `exec` | one shell command; dangerous patterns need `confirm: true` |
 | `gpio.get` / `gpio.set` / `i2c.scan` | pin and bus operations |
