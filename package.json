@@ -1,0 +1,68 @@
+{
+  "name": "@local/dsh-pi-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Raspberry Pi 5 AI lab: SSH into a Pi 5, inspect hardware, provision toolchains, scaffold/deploy/run projects, review circuits, and hand goals to the agent.",
+  "license": "MIT",
+  "author": "zjh1987",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zjh1987/dsh-pi-lab.git"
+  },
+  "homepage": "https://github.com/zjh1987/dsh-pi-lab#readme",
+  "bugs": {
+    "url": "https://github.com/zjh1987/dsh-pi-lab/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "cordis",
+    "plugin",
+    "raspberry-pi",
+    "raspberry-pi-5",
+    "gpio",
+    "i2c",
+    "ssh",
+    "embedded",
+    "electronics",
+    "ai"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "knowledge.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "check": "node --check index.js && node --check knowledge.js && node --check client.js",
+    "test": "node tests/host-smoke.mjs && node tests/client-check.mjs && node tests/manifest-check.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

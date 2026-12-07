@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest a capability, pack, recipe, board, or integration.
+title: '[feature] '
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the hardware, workflow, or experiment, not only the proposed UI.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should Pi Lab do? Mention the tab or the `pi_lab` action if you know it.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and existing tools
+      description: Existing CLIs, libraries, or projects that already solve part of this.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Connection / SSH
+        - Status and diagnostics
+        - GPIO / I2C / SPI / UART / camera
+        - Toolchain packs
+        - Project recipes
+        - Circuit review rules
+        - Agent tool / prompt
+        - UI / locale / accessibility
+        - Documentation
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - label: This request does not require bypassing the dangerous-command confirmation.
+          required: true

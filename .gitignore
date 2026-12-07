@@ -1,0 +1,38 @@
+# Dependencies and build output
+node_modules/
+.pnpm-store/
+dist/
+out/
+coverage/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+
+# Python experiments (the plugin itself has no Python)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local DSH state should never live in the repo
+profiles.json
+experiments.json
+run.log
+run.pid

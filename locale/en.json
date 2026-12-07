@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Raspberry Pi 5 AI lab",
+    "description": "Turns a Raspberry Pi 5 into a conversational workbench: open the full-screen lab from the Pi Lab icon at the sidebar foot, connect over SSH, then read thermal/throttling/interface/dependency status, install toolchain packs, inspect the 40-pin header and drive GPIO/I2C, scaffold projects and deploy or run them, review a wiring plan with rule checks, and turn a natural-language goal into a task brief for the agent. Requires an OpenSSH client on this machine; password login needs plink or sshpass, so key auth is recommended; installing packages needs passwordless sudo.",
+    "detail": "docs/DETAIL.md"
+  }
+}

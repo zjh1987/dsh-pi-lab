@@ -1,0 +1,124 @@
+# Pi Lab · 树莓派 5 AI 实验平台
+
+[English](README.md) | **简体中文**
+
+[![CI](https://github.com/zjh1987/dsh-pi-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/zjh1987/dsh-pi-lab/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+![Pi Lab 功能示意](docs/preview.svg)
+
+一个 [DeepSeek Harness](https://github.com/deepseek-ai) 插件：从侧边栏底部打开全屏实验平台，通过本机 SSH 连接树莓派 5，完成状态检测、依赖安装、引脚与总线操作、项目生成/部署/运行，以及电路接法的规则体检。
+
+## 为什么
+
+在树莓派上做实验，往往要在终端、引脚表、依赖安装、文件上传和「到底跑没跑起来」之间来回切换。Pi Lab 把这些步骤收进一个界面，并给 Agent 一套类型化的操作，而不是让它零散地拼 shell 命令：
+
+- Host 统一管理 SSH、文件与所有变更；
+- 模型通过 `pi_lab` 工具调用与界面相同的操作；
+- 写代码之前先用规则检查电平、供电与接线；
+- 每次运行都有日志和实验记录。
+
+## 功能
+
+- **连接**：IP 或 `~/.ssh/config` 别名、密钥登录、可选密码登录（需本机 plink/sshpass）、连接测试、本机 ed25519 密钥生成。
+- **状态检测**：型号、系统、内核、运行时长、负载、内存、磁盘、温度、欠压/降频标志、网络、I2C/SPI/UART、摄像头、运行服务、Python 包、venv、工具版本。逐项给出正常/警告/失败与修复建议。
+- **硬件**：可点击的树莓派 5 40Pin 引脚图、GPIO 读/写/输入、I2C 扫描、外设识别，以及带危险命令二次确认的远程命令行。
+- **环境**：11 个可安装的工具链包：基础、GPIO、I2C、SPI、串口、摄像头、视觉、Node.js、Docker、MQTT、Adafruit Blinka。
+- **项目**：9 个可运行配方（LED 闪烁、按键、I2C 扫描、BME280、摄像头、Flask 面板、systemd 服务、上板自检、散热压测），支持文件编辑、逐文件部署、后台运行、实时日志与停止。
+- **电路体检**：检查 5V 信号进 3.3V 引脚、3.3V/5V 供电预算、I2C 地址冲突、PWM 需求、电机负载、缺少 ADC、串口控制台冲突、HAT 保留引脚、散热与去耦，并给出替代器件建议。
+- **AI 协作**：把目标、最近一次硬件状态和体检结论整理成任务书，复制到对话即可执行。
+
+## 环境要求
+
+- 支持插件的 DeepSeek Harness。已在 `0.2.2-rc.5` 上验证。
+- 运行 DSH 的电脑上有 OpenSSH 客户端（Windows 10/11 默认自带）。
+- 一台开启 SSH、与电脑同网络的树莓派 5。
+- 推荐密钥登录。密码登录需要本机有 `plink`（PuTTY）或 `sshpass`，因为 OpenSSH 不能非交互地传密码。
+- 安装依赖包需要树莓派的**免密 sudo**；否则平台会列出需要手动执行的命令。
+
+## 安装
+
+1. 把本仓库 clone 到一个固定目录。
+2. 在 DSH 打开 **设置 → 插件 → 添加插件**，选择这个目录。
+3. 如果 DSH 提示需要重启，重启后刷新页面。
+4. 点击侧边栏底部的 **Pi Lab**（设置齿轮旁）。
+
+没有构建步骤，不需要 `npm install`，也没有运行时依赖。
+
+## 快速开始
+
+1. **连接**：填 IP、用户名、私钥路径；或点「生成密钥」，把公钥追加到树莓派的 `~/.ssh/authorized_keys`。保存后点「连接测试」。
+2. **概览**：检测一次状态，先把失败的项处理掉再接线。
+3. **环境**：安装 `base` 和 `gpio`。
+4. **项目**：用 `blink` 配方创建 `my-blink`，点「部署并运行」，看日志。
+5. **电路体检**：选好模块与引脚，先体检再上电。
+
+## 七个页面
+
+| 页面 | 能做什么 |
+| --- | --- |
+| 概览 | 温度、内存、磁盘、负载、运行时长、欠压/降频，逐项 PASS/警告/失败 |
+| 连接 | 多套配置、生成密钥、连接测试、排查说明 |
+| 硬件 | 40Pin 引脚图、GPIO 控制、I2C 扫描、外设识别、远程命令行 |
+| 环境 | 工具链包、版本、Python 库、venv、安装结果 |
+| 项目 | 配方、编辑器、部署、运行、日志、停止、删除 |
+| 电路体检 | 目标、模块、引脚、供电、发现、更优做法 |
+| AI 协作 | 任务书、一句话提示、Agent 流程、实验记录 |
+
+## Agent 工具
+
+插件注册 `pi_lab` 工具和一段系统提示约定，因此可以直接说「把 GPIO17 上的 LED 点亮并给我看日志」。动作：
+
+`status`、`diagnose`、`exec`、`gpio`、`i2c`、`packs`、`install`、`profiles`、`projects`、`create`、`deploy`、`run`、`log`、`stop`、`recipe`、`review`、`knowledge`、`setup`。
+
+Agent 被要求先调 `status`、写代码前先做 `review`，并且没有用户对**那条命令**的明确同意时不得带 `confirm: true`。
+
+## 安全模型
+
+- 插件**不在树莓派上开放任何端口**、不启动自己的监听；所有操作都经本机 `ssh` 进程。
+- HTTP 路由 `/dsh-pi-lab/api` 要求插件请求头，并校验 Host、Origin、`Sec-Fetch-Site`，请求体上限 2MB。
+- 已保存的密码不会返回浏览器，API 只暴露 `hasPassword`。
+- 危险命令（递归删根、`mkfs`、写块设备、关机/重启、覆盖引导配置、`curl | sh`）返回 `CONFIRM_REQUIRED` 并说明原因；确认绑定到用户看过的那条命令原文。
+- 删除项目会先停止开发板上的进程。
+
+完整威胁模型见 [SECURITY.md](SECURITY.md)。Pi Lab 是开发工具，不是沙箱：一个连接配置实际上就是一个 shell 账号。
+
+## 数据目录
+
+```text
+~/.dsh/pi-lab/
+  profiles.json      连接配置（POSIX 权限 0600）
+  experiments.json   最近的变更记录
+  projects/<name>/   本地项目文件与 meta.json
+  keys/id_ed25519    生成的密钥对
+```
+
+远程文件默认在 `~/pilab`，可按配置修改。仓库本身不写入任何运行数据。
+
+## 状态与限制
+
+- 已在 DSH `0.2.2-rc.5` 上验证：工具注册、两个 Client slot、HTTP API、项目创建/读取/保存/删除、危险命令门、SSH 失败路径。
+- **真机验证需要手动完成**。CI 里没有树莓派；如果你的板子表现不同，欢迎开 issue 附上型号与系统版本。
+- 面向树莓派 5 的引脚与接口，其它型号需要自行核对。
+- 没有烧录流程：树莓派 5 运行 Linux，平台做的是部署与运行；Pico/ESP32 的烧录应作为独立 pack。
+- 面包板照片与原理图由对话里的多模态模型识别，插件提供引脚、模块与规则数据做交叉校验。
+- Host 侧错误信息目前是中文，界面是双语的；错误信息英文化是一个很好的首个贡献。
+
+## 开发
+
+```bash
+npm test
+node --check index.js && node --check knowledge.js && node --check client.js
+```
+
+测试覆盖 Host 注册、Client bundle 加载、slot 注册、双语字典完整性和清单/图标/详情元数据。CI 中没有 DOM 渲染和硬件。
+
+见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 变更记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 zjh1987
