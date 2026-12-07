@@ -13,7 +13,7 @@ const en = JSON.parse(read('locale/en.json'))
 const checks = []
 const check = (label, ok, detail) => checks.push({ label, ok: Boolean(ok), detail: detail || '' })
 
-check('manifest name/version', manifest.name === '@local/dsh-pi-lab' && manifest.version === '1.0.0')
+check('manifest name/version', manifest.name === '@local/dsh-pi-lab' && manifest.version === '1.1.0')
 check('manifest license', manifest.license === 'MIT')
 check('manifest repository', String(manifest.repository?.url || '').includes('github.com/zjh1987/dsh-pi-lab'))
 check('bundle patch declared', manifest.dsh?.bundle?.patch === './cordis.patch.yml')

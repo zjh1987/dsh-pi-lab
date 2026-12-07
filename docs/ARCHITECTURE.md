@@ -69,6 +69,11 @@ defaults, recent experiments, state directory, and runtime facts.
 | `project.deploy/run/log/stop` | upload, start with `setsid`, read the tail, stop the group |
 | `review` | circuit rules |
 | `experiments.list` | recent mutations |
+| `chat.state` | live Session id, workspace, model, busy state, last messages |
+| `chat.models` | provider/model catalog from `ctx.llm` plus the current selection |
+| `chat.send` | `agent.followup()` with one user message |
+| `chat.cancel` | `agent.cancel()` for the active turn |
+| `chat.model` | validate with `llm.resolveModelInfo()` then `agent.model.select()` |
 | `keygen` | create or reuse a local ed25519 key |
 
 ## Client half
@@ -78,11 +83,15 @@ It declares no build step and imports only `react` from the browser module table
 
 - `sidebar.footer.action` — `pi-lab-launcher`, an icon-only button that becomes
   an icon plus label when the sidebar is wide.
+- `conversation.composer.dock` — `pi-lab-dock`, a small chip under the main
+  composer that opens the lab on the chat tab.
 - `shell.overlay` — `pi-lab-workbench`, registered with a negative order so host
   toasts still paint above it. It renders nothing while closed.
 
-The overlay keeps all seven tabs mounted and hides the inactive ones, so an
-install, a project draft, a log, or a review result survives tab switches.
+The overlay keeps all eight tabs mounted and hides the inactive ones, so an
+install, a project draft, a log, or a review result survives tab switches. The
+chat tab reads and writes the live Session through the Host; it never keeps a
+second copy of the conversation.
 
 ## Safety layers
 
@@ -132,3 +141,4 @@ There is no DOM renderer and no hardware in CI; those remain manual checks.
 | A circuit rule | `reviewDesign()` in `knowledge.js` |
 | An API operation | `runOperation()` in `index.js` + a client caller |
 | A tab | `client.js` panels + `TabPanels` + one nav entry |
+| A chat capability | `runOperation()` `chat.*` cases + `ChatTab` in `client.js` |

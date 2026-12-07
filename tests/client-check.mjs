@@ -1,6 +1,9 @@
 import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+const dir = fileURLToPath(new URL('..', import.meta.url))
+const source = fs.readFileSync(path.join(dir, 'client.js'), 'utf8')
 
 function dictKeys(startMarker, endMarker) {
   const start = source.indexOf(startMarker)
@@ -15,16 +18,12 @@ const zhKeys = dictKeys('const zh = {', 'const en = {')
 const enKeys = dictKeys('const en = {', '// ── wire helpers')
 const used = new Set()
 for (const match of source.matchAll(/\btr\('([^']+)'/g)) used.add(match[1])
-used.add('review.error')
-used.add('review.warn')
-used.add('review.info')
-used.add('nav.overview')
-used.add('nav.connection')
-used.add('nav.hardware')
-used.add('nav.toolchain')
-used.add('nav.projects')
-used.add('nav.review')
-used.add('nav.assistant')
+for (const match of source.matchAll(/\btr\(`([a-zA-Z0-9_.-]+)\$\{/g)) {
+  const prefix = match[1]
+  for (const key of zhKeys) if (key.startsWith(prefix)) used.add(key)
+}
+for (const key of ['review.error', 'review.warn', 'review.info']) used.add(key)
+for (const key of ['nav.overview', 'nav.connection', 'nav.hardware', 'nav.toolchain', 'nav.projects', 'nav.review', 'nav.assistant', 'nav.chat']) used.add(key)
 
 const missingZh = [...used].filter((key) => !zhKeys.includes(key))
 const missingEn = [...used].filter((key) => !enKeys.includes(key))
@@ -39,7 +38,6 @@ console.log(`missing en: ${missingEn.length ? missingEn.join(', ') : 'none'}`)
 console.log(`duplicates zh: ${dupZh.join(', ') || 'none'} | en: ${dupEn.join(', ') || 'none'}`)
 console.log(`imbalanced: only-zh=${onlyInZh.join(', ') || 'none'} | only-en=${onlyInEn.join(', ') || 'none'}`)
 
-// Load the bundle with a stubbed browser and React.
 let loaded = null
 const styleTags = []
 globalThis.window = { __ModuleLoader__: { load: (definition) => { loaded = definition } } }
@@ -52,9 +50,13 @@ globalThis.document = {
     appendChild() {},
     remove() { styleTags.pop() },
     select() {},
+    addEventListener() {},
+    removeEventListener() {},
+    focus() {},
   }),
   head: { appendChild: (tag) => styleTags.push(tag) },
-  body: { appendChild() {}, removeChild() {} },
+  body: { appendChild() {}, removeChild() {}, style: {} },
+  activeElement: null,
   addEventListener() {},
   removeEventListener() {},
 }
@@ -69,6 +71,7 @@ const fakeReact = {
   useMemo: (fn) => fn(),
   createContext: (value) => ({ value }),
   useContext: (context) => context.value,
+  Fragment: 'fragment',
 }
 
 await import(new URL('../client.js', import.meta.url).href)
@@ -80,6 +83,7 @@ const registrations = []
 const dictionaries = []
 const ctx = {
   effect: (factory) => { const dispose = factory(); return dispose || noop },
+  get: () => undefined,
   locale: {
     register: (ns, dicts) => { dictionaries.push({ ns, dicts }); return noop },
     bind: (ns) => (key) => (ns === 'piLab' ? key : key),
@@ -101,10 +105,13 @@ loaded.factory((name) => {
 }).apply(ctx)
 
 const launcher = registrations.find((item) => item.options.id === 'pi-lab-launcher')
+const dock = registrations.find((item) => item.options.id === 'pi-lab-dock')
 const overlay = registrations.find((item) => item.options.id === 'pi-lab-workbench')
 
 checks.push(['launcher slot', launcher?.options.name === 'sidebar.footer.action'])
 checks.push(['launcher component', typeof launcher?.component === 'function'])
+checks.push(['dock slot', dock?.options.name === 'conversation.composer.dock'])
+checks.push(['dock component', typeof dock?.component === 'function'])
 checks.push(['overlay slot', overlay?.options.name === 'shell.overlay'])
 checks.push(['overlay component', typeof overlay?.component === 'function'])
 checks.push(['overlay paint order', overlay?.options.order < 0])

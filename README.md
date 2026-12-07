@@ -9,23 +9,18 @@
 
 A [DeepSeek Harness](https://github.com/deepseek-ai) plugin that turns a
 Raspberry Pi 5 into a conversational workbench. Open the full-screen lab from
-the sidebar, connect over SSH, inspect the board, install toolchains, drive the
-40-pin header, scaffold and run projects, review a wiring plan, and hand a
-natural-language goal to the agent.
-
-## Why
-
-Working on a Pi is a loop of shell commands, pin lookups, dependency installs,
-file uploads, and "did it actually run?". Pi Lab keeps that loop in one place
-and gives the agent a typed surface for it instead of ad-hoc shell calls:
-
-- the Host owns SSH, files, and every mutation;
-- the model gets a `pi_lab` tool with the same operations as the UI;
-- wiring and power problems are checked by rules before code is written;
-- every run leaves a log and an experiment record.
+the sidebar, chat with the same agent session, connect over SSH, inspect the
+board, install toolchains, drive the 40-pin header, scaffold and run projects,
+review a wiring plan, and switch models from the catalog you already have.
 
 ## Features
 
+- **In-panel chat** — the lab opens on a chat box wired to the live Harness
+  session. Type a goal and the agent runs `pi_lab` operations; the same history,
+  tools, and model are shared with the main chat. **Back to chat** (or `Esc`)
+  returns to the original interface.
+- **Model picker** — the composer shows the session model and lets you switch to
+  any model advertised by the installed providers, validated before selection.
 - **Connection** — IP or `~/.ssh/config` alias, key auth, optional password auth
   through `plink`/`sshpass`, connection test, local ed25519 key generation.
 - **Board diagnostics** — model, OS, kernel, uptime, load, memory, disk, thermal
@@ -69,20 +64,26 @@ There is no build step, no `npm install`, and no runtime dependency.
 
 ## Quick start
 
-1. **Connection** — enter the Pi address, user, and private key path; or click
+1. Click **Pi Lab** at the sidebar foot, or the **Pi Lab** chip under the main
+   composer. The lab opens on the chat tab.
+2. Type a goal such as "check the board and tell me what needs attention" and
+   press Enter. The agent answers in the same session; **Back to chat** returns
+   to the normal view.
+3. **Connection** — enter the Pi address, user, and private key path; or click
    **Generate key** and append the printed public key to the Pi's
    `~/.ssh/authorized_keys`. Save, then run **Test connection**.
-2. **Overview** — run a check. Fix anything marked as a failure before wiring.
-3. **Toolchain** — install `base` and `gpio`.
-4. **Projects** — create `my-blink` from the `blink` recipe, then **Deploy and
+4. **Overview** — run a check. Fix anything marked as a failure before wiring.
+5. **Toolchain** — install `base` and `gpio`.
+6. **Projects** — create `my-blink` from the `blink` recipe, then **Deploy and
    run**, and read the log.
-5. **Circuit review** — add the modules and pins you plan to use and run the
+7. **Circuit review** — add the modules and pins you plan to use and run the
    review before powering anything.
 
 ## Tabs
 
 | Tab | What it does |
 | --- | --- |
+| Chat | Talk to the live session, pick a model, run suggested goals |
 | Overview | Live metrics, graded checks, quick actions, recent activity |
 | Connection | Profiles, key generation, connection test, troubleshooting |
 | Hardware | 40-pin map, GPIO control, I2C scan, peripherals, shell |
@@ -90,6 +91,23 @@ There is no build step, no `npm install`, and no runtime dependency.
 | Projects | Recipes, editor, deploy, run, log, stop, delete |
 | Circuit review | Goal, modules, pins, power source, findings, better options |
 | AI copilot | Task brief, one-line prompt, agent flow, experiment log |
+
+## Chat and models
+
+The chat tab is not a separate assistant. It reads and writes the live Harness
+Session through the Host:
+
+- `chat.state` returns the session id, workspace, model, busy state, and the
+  last messages.
+- `chat.send` calls `agent.followup()` with a user message, so the turn appears
+  in the main chat as well.
+- `chat.cancel` cancels the active turn.
+- `chat.model` validates `provider/model` with `llm.resolveModelInfo()` and then
+  records the choice through `agent.model.select()`.
+
+The model menu lists every provider that advertises models, with the current
+session model preselected. The small **Pi Lab** chip under the main composer
+opens the lab directly on this tab.
 
 ## Agent tool
 

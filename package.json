@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-pi-lab",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Raspberry Pi 5 AI lab: SSH into a Pi 5, inspect hardware, provision toolchains, scaffold/deploy/run projects, review circuits, and hand goals to the agent.",

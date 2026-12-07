@@ -22,6 +22,8 @@ import {
   MODULE_MAP,
   RECIPES,
   RECIPE_MAP,
+  renderTemplate,
+  renderRecipe,
   reviewDesign,
 } from './knowledge.js'
 
@@ -872,13 +874,6 @@ function sanitizeParam(value) {
   return text.replace(/[^A-Za-z0-9._:#-]/g, '')
 }
 
-function renderTemplate(content, params) {
-  return String(content).replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => {
-    if (!(key in params)) return match
-    return String(params[key])
-  })
-}
-
 async function listProjects() {
   let entries = []
   try {
@@ -1202,29 +1197,16 @@ function formatPinout() {
   return lines.join('\n')
 }
 
-function renderRecipe(recipe) {
-  const params = recipe.params || {}
-  const render = (value) => (typeof value === 'string' ? renderTemplate(value, params) : value)
-  return {
-    wiring: recipe.wiring.map((item) => ({
-      pi: render(item.pi),
-      target: { zh: render(item.target.zh), en: render(item.target.en) },
-    })),
-    files: Object.fromEntries(Object.entries(recipe.files).map(([name, content]) => [name, render(content)])),
-  }
-}
-
 function recipeText(recipe) {
   const rendered = renderRecipe(recipe)
   const lines = [
     `${recipe.title.zh}（${recipe.id}）：${recipe.summary.zh}`,
-    `依赖包：${recipe.packs.length ? recipe.packs.join(', ') : '无'}`,
-    '接线：',
-    ...rendered.wiring.map((item) => `- ${item.pi} → ${item.target.zh}`),
-    `运行：${recipe.run}`,
-    `验收：${recipe.expect.zh}`,
-    '文件（默认参数已代入）：',
+    `依赖包：${(recipe.packs || []).length ? recipe.packs.join(', ') : '无'}`,
   ]
+  if (rendered.wiring.length > 0) {
+    lines.push('接线：', ...rendered.wiring.map((item) => `- ${item.pi} → ${item.target.zh}`))
+  }
+  lines.push(`运行：${recipe.run}`, `验收：${recipe.expect.zh}`, '文件（默认参数已代入）：')
   for (const [name, content] of Object.entries(rendered.files)) {
     lines.push(`--- ${name} ---`, String(content).trimEnd())
   }
@@ -1463,10 +1445,158 @@ async function runTool(args) {
   }
 }
 
+// ── agent chat (the panel writes into the live Session) ─────────────────────
+
+let messageSequence = 0
+
+function nextMessageId() {
+  messageSequence += 1
+  return `pilab-${Date.now().toString(36)}-${messageSequence.toString(36)}`
+}
+
+function asText(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((block) => {
+      if (!block || typeof block !== 'object') return ''
+      if (block.type === 'text') return block.text || ''
+      if (block.type === 'tool-call') return ''
+      if (block.type === 'reasoning') return ''
+      return ''
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+function sessionMessages(session, limit) {
+  const out = []
+  let events = []
+  try {
+    events = session.snapshotEvents(0, session.seq)
+  } catch {
+    return out
+  }
+  for (const event of events) {
+    if (event.type === 'user/message') {
+      out.push({ role: 'user', text: asText(event.data.content), at: event.time, id: event.data.id })
+    } else if (event.type === 'assistant/message') {
+      const text = asText(event.data.message.content)
+      if (text.trim() !== '') out.push({ role: 'assistant', text, at: event.time, model: event.data.message.source?.model, provider: event.data.message.source?.provider })
+    } else if (event.type === 'tool/call') {
+      out.push({ role: 'tool', text: event.data.name, at: event.time })
+    } else if (event.type === 'tool/result') {
+      out.push({ role: 'tool-result', text: asText(event.data.message.content).slice(0, 400), at: event.time })
+    }
+  }
+  return out.slice(-Math.max(1, Math.min(limit, 200)))
+}
+
+async function listAgentModels(ctx) {
+  const llm = ctx.get('llm')
+  if (!llm) return { providers: [], defaults: null }
+  let defaults = null
+  try {
+    const owner = ctx.get('agentDefaultModel')
+    if (owner && typeof owner.currentSelection === 'function') defaults = owner.currentSelection()
+  } catch {
+    defaults = null
+  }
+  const catalog = []
+  let providers = []
+  try {
+    const listed = llm.listProviders()
+    providers = Array.isArray(listed) ? listed : []
+  } catch {
+    return { providers: [], defaults }
+  }
+  for (const provider of providers) {
+    const providerId = String(provider?.id || provider?.provider || '')
+    if (providerId === '') continue
+    try {
+      const listed = await llm.listModels(providerId)
+      const models = Array.isArray(listed) ? listed : []
+      catalog.push({
+        provider: providerId,
+        providerName: String(provider.name || providerId),
+        models: models
+          .filter((model) => model && typeof model.id === 'string')
+          .map((model) => ({
+            id: model.id,
+            name: String(model.name || model.id),
+            description: String(model.description || ''),
+            inputModalities: Array.isArray(model.inputModalities) ? model.inputModalities : ['text'],
+          })),
+      })
+    } catch (error) {
+      catalog.push({ provider: providerId, providerName: String(provider.name || providerId), models: [], error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return { providers: catalog, defaults }
+}
+
+function chatAgent(agent) {
+  if (!agent) throw new LabError('CHAT_NO_SESSION', '没有可用的对话会话，请从对话里打开 Pi Lab', 409)
+  const session = agent.session
+  const current = (() => {
+    try {
+      const model = agent.model && typeof agent.model.current === 'function' ? agent.model.current() : null
+      if (model && model.provider && model.model) return model
+    } catch {}
+    const options = agent.options || {}
+    return options.provider && options.model ? { provider: options.provider, model: options.model } : null
+  })()
+  return {
+    sessionId: String(agent.id),
+    cwd: session?.header?.cwd || '',
+    busy: agent.status === 'running',
+    model: current,
+    messages: session ? sessionMessages(session, 60) : [],
+  }
+}
+
+/** Resolve the live agent of one Session so the panel always writes to the session it shows. */
+function resolveSessionAgent(ctx, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  try {
+    const agents = ctx.get('agents')
+    return agents && typeof agents.get === 'function' ? agents.get(sessionId) || null : null
+  } catch {
+    return null
+  }
+}
+
+/** Switch one agent's model through the Session-recorded selection. */
+async function applySelection(ctx, agent, selection) {
+  const provider = String(selection.provider || '')
+  const model = String(selection.model || '')
+  if (provider === '' || model === '') throw new LabError('CHAT_MODEL', '请选择提供方和模型')
+  const llm = ctx.get('llm')
+  if (llm) {
+    try {
+      await llm.resolveModelInfo(provider, model)
+    } catch (error) {
+      throw new LabError('CHAT_MODEL', `模型不可用：${provider}/${model}（${error instanceof Error ? error.message : String(error)}）`, 400)
+    }
+  }
+  const next = { provider, model }
+  if (typeof selection.reasoningEffort === 'string' && selection.reasoningEffort !== '') {
+    next.reasoningEffort = selection.reasoningEffort
+  }
+  agent.model.select(next)
+  return next
+}
+
 // ── HTTP surface ────────────────────────────────────────────────────────────
 
-async function bootstrap() {
+async function bootstrap(ctx) {
   const store = await loadStore()
+  let models = { providers: [], defaults: null }
+  try {
+    models = await listAgentModels(ctx)
+  } catch (error) {
+    models = { providers: [], defaults: null, error: error instanceof Error ? error.message : String(error) }
+  }
   return {
     profiles: store.profiles.map(publicProfile),
     activeId: store.activeId,
@@ -1478,10 +1608,11 @@ async function bootstrap() {
     experiments: await listExperiments(20),
     stateDir: stateDir(),
     runtime: { platform: process.platform, node: process.version },
+    models,
   }
 }
 
-async function runOperation(op, body) {
+async function runOperation(ctx, op, body, agent) {
   switch (op) {
     case 'profile.save':
       return { profile: await saveProfile(body.profile ?? body) }
@@ -1580,10 +1711,82 @@ async function runOperation(op, body) {
       return { review: reviewDesign(body) }
     case 'experiments.list':
       return { experiments: await listExperiments(Number(body.limit) || 40) }
+    case 'chat.state':
+      return { chat: chatAgent(resolveSessionAgent(ctx, body.sessionId) || agent) }
+    case 'chat.models': {
+      const catalog = await listAgentModels(ctx)
+      const target = resolveSessionAgent(ctx, body.sessionId) || agent
+      let current = null
+      if (target) {
+        try {
+          current = target.model && typeof target.model.current === 'function' ? target.model.current() : null
+        } catch {
+          current = null
+        }
+        if (!current) {
+          const options = target.options || {}
+          current = options.provider && options.model ? { provider: options.provider, model: options.model } : null
+        }
+      }
+      return { ...catalog, current }
+    }
+    case 'chat.send': {
+      const target = resolveSessionAgent(ctx, body.sessionId) || agent
+      if (!target) throw new LabError('CHAT_NO_SESSION', '没有可用的对话会话', 409)
+      const text = String(body.text || '').trim()
+      if (text === '') throw new LabError('CHAT_EMPTY', '请先输入内容')
+      if (text.length > 20000) throw new LabError('CHAT_LONG', '单条消息最多 20000 字符')
+      if (body.model && typeof body.model.provider === 'string' && typeof body.model.model === 'string') {
+        await applySelection(ctx, target, {
+          provider: body.model.provider,
+          model: body.model.model,
+          reasoningEffort: body.model.reasoningEffort || undefined,
+        })
+      }
+      const message = {
+        id: nextMessageId(),
+        role: 'user',
+        content: [{ type: 'text', text }],
+        source: { kind: 'user' },
+      }
+      target.followup(message)
+      await appendExperiment({ profile: 'chat', op: 'chat.send', command: text.slice(0, 120), ok: true })
+      return { sent: true, sessionId: String(target.id) }
+    }
+    case 'chat.cancel': {
+      const target = resolveSessionAgent(ctx, body.sessionId) || agent
+      if (!target) throw new LabError('CHAT_NO_SESSION', '没有可用的对话会话', 409)
+      target.cancel({ kind: 'user' })
+      return { canceled: true }
+    }
+    case 'chat.model': {
+      const target = resolveSessionAgent(ctx, body.sessionId) || agent
+      if (!target) throw new LabError('CHAT_NO_SESSION', '没有可用的对话会话', 409)
+      const selection = await applySelection(ctx, target, {
+        provider: String(body.provider || ''),
+        model: String(body.model || ''),
+        reasoningEffort: body.reasoningEffort || undefined,
+      })
+      return { selection }
+    }
     case 'keygen':
       return await ensureKeyPair()
     default:
       throw new LabError('OP_UNKNOWN', `未知操作：${op}`)
+  }
+}
+
+/** Which agent a browser request speaks for: an explicit session, else the active one. */
+function requestAgent(ctx) {
+  try {
+    const agents = ctx.get('agents')
+    if (!agents || typeof agents.list !== 'function') return null
+    const live = agents.list()
+    if (live.length === 0) return null
+    const running = live.filter((item) => item.status === 'running')
+    return running.length > 0 ? running[running.length - 1] : live[live.length - 1]
+  } catch {
+    return null
   }
 }
 
@@ -1594,7 +1797,7 @@ function createHandler(ctx, authorize) {
         return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: '这个请求不允许访问 Pi Lab。' })
       }
       if (req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, ...(await bootstrap()) })
+        return sendJson(res, 200, { ok: true, ...(await bootstrap(ctx)) })
       }
       if (req.method !== 'POST') {
         res.setHeader('allow', 'GET, POST')
@@ -1605,7 +1808,7 @@ function createHandler(ctx, authorize) {
         throw new LabError('BAD_CONTENT_TYPE', '请发送 application/json。')
       }
       const body = await readJsonBody(req)
-      const result = await runOperation(String(body.op || ''), body)
+      const result = await runOperation(ctx, String(body.op || ''), body, requestAgent(ctx))
       return sendJson(res, 200, { ok: true, ...(result && typeof result === 'object' ? result : { value: result }) })
     } catch (error) {
       if (error instanceof LabError) {

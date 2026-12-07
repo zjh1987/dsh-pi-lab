@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
+### Added
+
+- In-panel chat that drives the live Harness Session: the lab opens on a chat
+  tab and writes through the Host with `chat.state`, `chat.send`,
+  `chat.cancel`, and `chat.model`.
+- Model picker in the composer, backed by the live `llm` provider catalog with
+  validation through `llm.resolveModelInfo()` and `agent.model.select()`; the
+  current session model is preselected.
+- `Pi Lab` chip under the main composer that opens the lab directly on chat.
+
+### Changed
+
+- Obvious return path: a **Back to chat** button in the header with an `Esc`
+  hint, plus a persistent exit row at the bottom of the navigation rail.
+- Visual refresh: gradient brand mark, chat hero with clickable goal
+  suggestions, message bubbles with code blocks, collapsible activity console,
+  and a responsive chat/model layout.
+- Bootstrap now tolerates recipes without wiring and a partially available model
+  catalog instead of failing the whole panel.
+
+### Fixed
+
+- The launcher treated the new open-state value as a boolean, so it could never
+  open the lab.
+- Bootstrap failed with `Cannot read properties of undefined (reading 'map')`
+  because four recipes have no wiring array.
+- Model catalog construction no longer throws when a provider returns no model
+  list.
+- The chat hero referenced an out-of-scope translator and crashed on a new
+  session; it now reads `pick` from the locale context.
+- `chat.state` accepts an explicit session id, so the panel cannot show another
+  live session's transcript when several agents are running.
+- Chat keeps its draft across `Esc`, restores the text when a send fails, only
+  auto-scrolls while pinned to the bottom, offers Retry when the state load
+  fails, and moves focus into the dialog with a Tab trap.
+- The model menu closes on outside click or `Esc`, caps its width, and returns
+  focus to its trigger.
+- The chat side rail collapses below 1080 px and the header keeps its return
+  action on narrow screens.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

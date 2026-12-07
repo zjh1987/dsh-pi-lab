@@ -854,6 +854,29 @@ if __name__ == "__main__":
 
 export const RECIPE_MAP = new Map(RECIPES.map((r) => [r.id, r]))
 
+/** Substitute `{{KEY}}` placeholders with validated parameters, leaving unknown keys intact. */
+export function renderTemplate(content, params) {
+  return String(content).replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => {
+    if (!(key in (params || {}))) return match
+    return String(params[key])
+  })
+}
+
+/** Materialize a recipe with its default parameters, tolerating recipes without wiring. */
+export function renderRecipe(recipe) {
+  const params = recipe.params || {}
+  const render = (value) => (typeof value === 'string' ? renderTemplate(value, params) : value)
+  const wiring = Array.isArray(recipe.wiring) ? recipe.wiring : []
+  const files = recipe.files && typeof recipe.files === 'object' ? recipe.files : {}
+  return {
+    wiring: wiring.map((item) => ({
+      pi: render(item.pi),
+      target: { zh: render(item.target.zh), en: render(item.target.en) },
+    })),
+    files: Object.fromEntries(Object.entries(files).map(([name, content]) => [name, render(content)])),
+  }
+}
+
 // ── circuit review ──────────────────────────────────────────────────────────
 
 const SEVERITY_SCORE = { error: 20, warn: 7, info: 1 }

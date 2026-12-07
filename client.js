@@ -18,18 +18,47 @@ window.__ModuleLoader__.load({
     const API_PATH = '/dsh-pi-lab/api'
     const API_HEADER = 'x-dsh-pi-lab'
     const LAUNCHER_ID = 'pi-lab-launcher'
+    const DOCK_ID = 'pi-lab-dock'
     const OVERLAY_ID = 'pi-lab-workbench'
 
     // ── locale dictionaries ─────────────────────────────────────────────────
 
     const zh = {
       'app.title': 'Pi Lab · 树莓派 5 实验平台',
-      'app.subtitle': '通过 SSH 连接开发板：检测状态、安装依赖、写代码、部署运行',
+      'app.subtitle': '直接对话下达目标，SSH 连接开发板：检测、写代码、部署、运行',
       'app.launcher': 'Pi Lab',
       'app.launcherHint': '打开树莓派 5 AI 实验平台',
       'app.close': '关闭实验平台',
       'app.connectedTo': '已连接 {host}',
       'app.notConnected': '未连接',
+      'app.backToHarness': '返回对话',
+      'nav.chat': '对话',
+      'dock.open': '在 Pi Lab 里对话',
+      'dock.hint': '在 Pi Lab 全屏实验平台里继续这个对话，并直接操作树莓派',
+      'chat.hero': '直接说你要做什么',
+      'chat.heroHint': '这里是同一个对话：你提要求，Agent 调 pi_lab 检查开发板、写代码、部署并运行。',
+      'chat.placeholder': '描述目标，例如：让 LED 在温度超过 30°C 时变红',
+      'chat.send': '发送',
+      'chat.stop': '停止',
+      'chat.stopped': '已请求停止',
+      'chat.thinking': 'Agent 正在处理…',
+      'chat.you': '你',
+      'chat.agent': 'Agent',
+      'chat.session': '当前会话',
+      'chat.workspace': '工作区',
+      'chat.status': '状态',
+      'chat.model': '模型',
+      'chat.working': '运行中',
+      'chat.idle': '空闲',
+      'chat.modelSwitched': '已切换模型',
+      'chat.noModels': '没有可用的模型，请先在设置里配置',
+      'chat.toolCalls': '工具调用',
+      'chat.tipTitle': '提示',
+      'chat.tipBody': '这里和主界面的对话是同一个会话，模型、历史和工具都一致。点击「返回对话」可随时回到原界面，Esc 也可以。',
+      'chat.qStatus': '检查状态',
+      'chat.qRun': '部署运行',
+      'chat.promptStatus': '先检查开发板状态，告诉我需要注意的地方，并提出下一步建议。',
+      'chat.promptRun': '把当前项目部署到开发板并运行，然后读取日志告诉我真实结果。',
       'nav.overview': '概览',
       'nav.connection': '连接',
       'nav.hardware': '硬件',
@@ -269,12 +298,40 @@ window.__ModuleLoader__.load({
 
     const en = {
       'app.title': 'Pi Lab · Raspberry Pi 5 workbench',
-      'app.subtitle': 'Connect over SSH to inspect, provision, write code, deploy, and run',
+      'app.subtitle': 'Talk to the agent, connect over SSH, then inspect, build, deploy, and run',
       'app.launcher': 'Pi Lab',
       'app.launcherHint': 'Open the Raspberry Pi 5 AI lab',
       'app.close': 'Close the lab',
       'app.connectedTo': 'Connected to {host}',
       'app.notConnected': 'Not connected',
+      'app.backToHarness': 'Back to chat',
+      'nav.chat': 'Chat',
+      'dock.open': 'Chat inside Pi Lab',
+      'dock.hint': 'Continue this conversation inside the full-screen lab and act on the Pi directly',
+      'chat.hero': 'Just say what you want',
+      'chat.heroHint': 'This is the same conversation: you ask, the agent calls pi_lab to inspect the board, write code, deploy, and run.',
+      'chat.placeholder': 'Describe the goal, e.g. turn the LED red above 30°C',
+      'chat.send': 'Send',
+      'chat.stop': 'Stop',
+      'chat.stopped': 'Stop requested',
+      'chat.thinking': 'The agent is working…',
+      'chat.you': 'You',
+      'chat.agent': 'Agent',
+      'chat.session': 'Current session',
+      'chat.workspace': 'Workspace',
+      'chat.status': 'Status',
+      'chat.model': 'Model',
+      'chat.working': 'Running',
+      'chat.idle': 'Idle',
+      'chat.modelSwitched': 'Model switched',
+      'chat.noModels': 'No models available; configure one in Settings first',
+      'chat.toolCalls': 'Tool calls',
+      'chat.tipTitle': 'Tip',
+      'chat.tipBody': 'This is the same session as the main chat, with the same model, history, and tools. Use "Back to chat" or Esc to return.',
+      'chat.qStatus': 'Check board',
+      'chat.qRun': 'Deploy and run',
+      'chat.promptStatus': 'Check the board status first, tell me what needs attention, and suggest the next step.',
+      'chat.promptRun': 'Deploy the current project to the board, run it, then read the log and tell me what really happened.',
       'nav.overview': 'Overview',
       'nav.connection': 'Connection',
       'nav.hardware': 'Hardware',
@@ -605,23 +662,28 @@ window.__ModuleLoader__.load({
     // ── shared overlay state (one module instance) ──────────────────────────
 
     let labOpen = false
+    let labTab = 'chat'
+    let labStamp = 0
+    let labSessionId = ''
+    let chatDraft = ''
     const openListeners = new Set()
 
-    function setLabOpen(next) {
-      if (labOpen === next) return
+    function setLabOpen(next, tab) {
+      if (typeof tab === 'string') labTab = tab
       labOpen = next
+      labStamp += 1
       for (const listener of openListeners) listener()
     }
 
     function useLabOpen() {
-      const [open, setOpen] = React.useState(labOpen)
+      const [state, setState] = React.useState({ open: labOpen, tab: labTab, stamp: labStamp })
       React.useEffect(() => {
-        const listener = () => setOpen(labOpen)
+        const listener = () => setState({ open: labOpen, tab: labTab, stamp: labStamp })
         openListeners.add(listener)
-        setOpen(labOpen)
+        setState({ open: labOpen, tab: labTab, stamp: labStamp })
         return () => openListeners.delete(listener)
       }, [])
-      return open
+      return state
     }
 
     // ── context ─────────────────────────────────────────────────────────────
@@ -824,7 +886,380 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // ── overview ────────────────────────────────────────────────────────────
+    // ── chat (drives the real Session from inside the lab) ──────────────────
+
+    const CHAT_SUGGESTIONS = [
+      { zh: '检查开发板状态，告诉我哪里需要注意', en: 'Check the board and tell me what needs attention' },
+      { zh: '把 LED 接到 GPIO17 并让它每 0.5 秒闪烁，跑起来给我看日志', en: 'Blink an LED on GPIO17 every 0.5s and show me the log' },
+      { zh: '接一个 BME280，读温湿度并在网页面板显示', en: 'Wire a BME280 and show temperature and humidity on a web panel' },
+      { zh: '帮我检查这套接线：舵机 + 超声波 + 土壤湿度，有没有问题', en: 'Review my wiring: servo + ultrasonic + soil moisture, any problems?' },
+    ]
+
+    function messageGroup(messages) {
+      const groups = []
+      for (const message of messages) {
+        if (message.role === 'tool' || message.role === 'tool-result') {
+          const last = groups[groups.length - 1]
+          if (last && last.role === 'tool') last.items.push(message)
+          else groups.push({ role: 'tool', items: [message] })
+        } else {
+          groups.push(message)
+        }
+      }
+      return groups
+    }
+
+    function ChatTab() {
+      const { api, tr, boot, toast, setTab } = useLab()
+      const { lang, pick } = useLang()
+      const [chat, setChat] = React.useState(null)
+      const [text, setText] = React.useState(chatDraft)
+      const [busy, setBusy] = React.useState(false)
+      const [sending, setSending] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const [catalog, setCatalog] = React.useState(boot && boot.models ? boot.models : null)
+      const [modelOpen, setModelOpen] = React.useState(false)
+      const scrollRef = React.useRef(null)
+      const inputRef = React.useRef(null)
+      const modelBtnRef = React.useRef(null)
+      const stickRef = React.useRef(true)
+      const sessionRef = React.useRef(labSessionId)
+
+      const selection = chat && chat.model
+      const currentKey = selection ? `${selection.provider}/${selection.model}` : ''
+
+      const loadChat = React.useCallback(async () => {
+        setBusy(true)
+        try {
+          const data = await api('chat.state', { sessionId: sessionRef.current || undefined })
+          setChat(data.chat)
+          if (data.chat && data.chat.sessionId) sessionRef.current = data.chat.sessionId
+          setError(null)
+        } catch (failure) {
+          setError(failure.message)
+        } finally {
+          setBusy(false)
+        }
+      }, [api])
+
+      React.useEffect(() => {
+        loadChat()
+      }, [loadChat])
+
+      React.useEffect(() => {
+        if (!chat || (!chat.busy && !sending)) return undefined
+        const timer = setInterval(() => {
+          api('chat.state', { sessionId: sessionRef.current || undefined })
+            .then((data) => {
+              setChat(data.chat)
+              if (data.chat && data.chat.sessionId) sessionRef.current = data.chat.sessionId
+              if (!data.chat.busy) setSending(false)
+            })
+            .catch(() => {})
+        }, 1500)
+        return () => clearInterval(timer)
+      }, [chat, sending, api])
+
+      React.useEffect(() => {
+        if (!catalog) {
+          api('chat.models', { sessionId: sessionRef.current || undefined }).then(setCatalog).catch(() => {})
+        }
+      }, [catalog, api])
+
+      React.useEffect(() => {
+        const node = scrollRef.current
+        if (node && stickRef.current) node.scrollTop = node.scrollHeight
+      }, [chat])
+
+      React.useEffect(() => {
+        if (text === '' && inputRef.current) inputRef.current.style.height = ''
+      }, [text])
+
+      React.useEffect(() => {
+        if (!modelOpen) return undefined
+        const onDown = (event) => {
+          const target = event.target
+          if (target && typeof target.closest === 'function' && target.closest('.pl-model-picker')) return
+          setModelOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          setModelOpen(false)
+          if (modelBtnRef.current) modelBtnRef.current.focus()
+        }
+        document.addEventListener('mousedown', onDown)
+        window.addEventListener('keydown', onKey, true)
+        return () => {
+          document.removeEventListener('mousedown', onDown)
+          window.removeEventListener('keydown', onKey, true)
+        }
+      }, [modelOpen])
+
+      const send = async (preset) => {
+        const content = String(preset === undefined ? text : preset).trim()
+        if (content === '' || sending) return
+        setSending(true)
+        setError(null)
+        setText('')
+        chatDraft = ''
+        setChat((current) => (current
+          ? { ...current, busy: true, messages: [...current.messages, { role: 'user', text: content, at: Date.now() }] }
+          : current))
+        try {
+          await api('chat.send', { text: content, sessionId: sessionRef.current || undefined })
+        } catch (failure) {
+          setError(failure.message)
+          setSending(false)
+          setText(content)
+          chatDraft = content
+        }
+      }
+
+      const stop = async () => {
+        try {
+          await api('chat.cancel', { sessionId: sessionRef.current || undefined })
+          toast(tr('chat.stopped'), 'warn')
+          setSending(false)
+          loadChat()
+        } catch (failure) {
+          setError(failure.message)
+        }
+      }
+
+      const chooseModel = async (provider, model) => {
+        setModelOpen(false)
+        try {
+          await api('chat.model', {
+            provider,
+            model,
+            sessionId: sessionRef.current || undefined,
+          })
+          setChat((current) => (current ? { ...current, model: { provider, model } } : current))
+          toast(`${tr('chat.modelSwitched')}: ${model}`, 'success')
+        } catch (failure) {
+          setError(failure.message)
+        } finally {
+          if (modelBtnRef.current) modelBtnRef.current.focus()
+        }
+      }
+
+      if (!boot) return null
+
+      const messages = chat ? messageGroup(chat.messages || []) : []
+      const providers = ((catalog && catalog.providers) || []).filter((provider) => provider.models.length > 0)
+      const currentLabel = selection ? (selection.model || selection.provider) : ((catalog && catalog.defaults) ? `${catalog.defaults.provider}/${catalog.defaults.model}` : tr('common.unknown'))
+
+      return h(
+        'div',
+        { className: 'pl-chat' },
+        h(
+          'section',
+          { className: 'pl-chat-main' },
+          h(
+            'div',
+            {
+              className: 'pl-chat-scroll',
+              ref: scrollRef,
+              onScroll: (event) => {
+                const node = event.currentTarget
+                stickRef.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80
+              },
+            },
+            !chat && !error
+              ? h('div', { className: 'pl-loading pl-chat-loading' }, h(Spinner), h('span', null, tr('common.loading')))
+              : messages.length === 0
+              ? h(
+                  'div',
+                  { className: 'pl-chat-hero' },
+                  h('span', { className: 'pl-chat-hero-mark' }, h(Icon, { name: 'chip', size: 26 })),
+                  h('h2', null, tr('chat.hero')),
+                  h('p', null, tr('chat.heroHint')),
+                  h(
+                    'div',
+                    { className: 'pl-chat-suggestions' },
+                    ...CHAT_SUGGESTIONS.map((item, index) =>
+                      h('button', {
+                        key: index,
+                        type: 'button',
+                        className: 'pl-suggestion',
+                        onClick: () => send(pick(item)),
+                      }, pick(item)),
+                    ),
+                  ),
+                )
+              : h(
+                  'div',
+                  { className: 'pl-messages' },
+                  ...messages.map((group, index) => {
+                    if (group.role === 'tool') {
+                      return h(
+                        'details',
+                        { key: `tool-${index}`, className: 'pl-msg-tools' },
+                        h('summary', null,
+                          h(Icon, { name: 'terminal', size: 13 }),
+                          h('span', null, `${tr('chat.toolCalls')} · ${group.items.filter((item) => item.role === 'tool').map((item) => item.text).join(', ')}`),
+                        ),
+                        ...group.items.map((item, sub) =>
+                          h('div', { key: sub, className: 'pl-msg-tool-line' },
+                            h('code', null, item.text),
+                          ),
+                        ),
+                      )
+                    }
+                    const mine = group.role === 'user'
+                    return h(
+                      'article',
+                      { key: `${index}-${group.at}`, className: `pl-msg ${mine ? 'pl-msg-user' : 'pl-msg-assistant'}` },
+                      h('header', null,
+                        h('strong', null, mine ? tr('chat.you') : tr('chat.agent')),
+                        group.model ? h('span', null, group.model) : null,
+                        h('time', null, group.at ? new Date(group.at).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US') : ''),
+                      ),
+                      h(Pre, { text: group.text }),
+                    )
+                  }),
+                  chat && chat.busy
+                    ? h('div', { className: 'pl-msg pl-msg-assistant pl-msg-typing' },
+                        h(Spinner), h('span', null, tr('chat.thinking')))
+                    : null,
+                ),
+          ),
+          error
+            ? h('div', { className: 'pl-banner pl-banner-error' },
+                h(Icon, { name: 'alert', size: 15 }),
+                h('span', null, error),
+                h(Btn, { size: 'sm', onClick: loadChat }, tr('common.retry')),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'pl-composer' },
+            h('textarea', {
+              ref: inputRef,
+              className: 'pl-composer-input',
+              rows: 2,
+              value: text,
+              placeholder: tr('chat.placeholder'),
+              'aria-label': tr('chat.placeholder'),
+              onChange: (event) => {
+                setText(event.target.value)
+                chatDraft = event.target.value
+                event.target.style.height = 'auto'
+                event.target.style.height = `${Math.min(160, event.target.scrollHeight)}px`
+              },
+              onKeyDown: (event) => {
+                if (event.isComposing || event.keyCode === 229) return
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  send()
+                }
+              },
+            }),
+            h(
+              'div',
+              { className: 'pl-composer-bar' },
+              h(
+                'div',
+                { className: 'pl-model-picker' },
+                h('button', {
+                  ref: modelBtnRef,
+                  type: 'button',
+                  className: 'pl-model-btn',
+                  onClick: () => setModelOpen(!modelOpen),
+                  title: tr('chat.model'),
+                  'aria-haspopup': 'menu',
+                  'aria-expanded': modelOpen ? 'true' : 'false',
+                },
+                  h(Icon, { name: 'cube', size: 13 }),
+                  h('span', null, currentLabel),
+                ),
+                modelOpen
+                  ? h(
+                      'div',
+                      { className: 'pl-model-menu', role: 'menu' },
+                      h('div', { className: 'pl-model-menu-head' }, tr('chat.model')),
+                      ...providers.map((provider) =>
+                        h(
+                          'div',
+                          { key: provider.provider, className: 'pl-model-group' },
+                          h('span', { className: 'pl-model-group-name' }, provider.providerName),
+                          provider.error
+                            ? h('span', { className: 'pl-model-error' }, provider.error)
+                            : null,
+                          ...provider.models.map((model) =>
+                            h('button', {
+                              key: `${provider.provider}/${model.id}`,
+                              type: 'button',
+                              role: 'menuitemradio',
+                              'aria-checked': currentKey === `${provider.provider}/${model.id}` ? 'true' : 'false',
+                              className: `pl-model-item${currentKey === `${provider.provider}/${model.id}` ? ' is-selected' : ''}`,
+                              onClick: () => chooseModel(provider.provider, model.id),
+                            },
+                              h('span', null, model.name),
+                              currentKey === `${provider.provider}/${model.id}` ? h(Icon, { name: 'check', size: 13 }) : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                      providers.length === 0 ? h('span', { className: 'pl-model-error' }, tr('chat.noModels')) : null,
+                    )
+                  : null,
+              ),
+              h('span', { className: 'pl-spacer' }),
+              sending || (chat && chat.busy)
+                ? h(Btn, { size: 'sm', kind: 'danger', onClick: stop }, h(Icon, { name: 'stop', size: 13 }), tr('chat.stop'))
+                : h(Btn, { size: 'sm', kind: 'primary', onClick: () => send(), disabled: !text.trim() },
+                    h(Icon, { name: 'arrow', size: 13 }), tr('chat.send')),
+            ),
+          ),
+        ),
+        h(
+          'aside',
+          { className: 'pl-chat-side' },
+          h(
+            Card,
+            { title: tr('chat.session') },
+            h('div', { className: 'pl-kv' },
+              h('div', null, h('span', null, tr('chat.workspace')), h('strong', null, chat && chat.cwd ? chat.cwd.split(/[\\/]/).pop() : '—')),
+              h('div', null, h('span', null, tr('chat.status')), h('strong', null, chat && chat.busy ? tr('chat.working') : tr('chat.idle'))),
+              h('div', null, h('span', null, tr('chat.model')), h('strong', null, currentLabel)),
+            ),
+            h('div', { className: 'pl-chat-side-actions' },
+              h(Btn, { size: 'sm', onClick: () => send(tr('chat.promptStatus')) }, tr('chat.qStatus')),
+              h(Btn, { size: 'sm', onClick: () => send(tr('chat.promptRun')) }, tr('chat.qRun')),
+              h(Btn, { size: 'sm', onClick: () => setTab('hardware') }, tr('overview.qHw')),
+              h(Btn, { size: 'sm', onClick: () => setTab('review') }, tr('nav.review')),
+            ),
+          ),
+          h(
+            Card,
+            { title: tr('chat.tipTitle') },
+            h('p', { className: 'pl-muted' }, tr('chat.tipBody')),
+          ),
+        ),
+      )
+    }
+
+    function Pre(props) {
+      return h('div', { className: 'pl-msg-body' }, ...renderRichText(String(props.text || '')))
+    }
+
+    function renderRichText(text) {
+      const parts = []
+      const segments = text.split(/```/)
+      segments.forEach((segment, index) => {
+        if (index % 2 === 1) {
+          const lines = segment.replace(/^[a-zA-Z0-9+-]*\n/, '')
+          parts.push(h('pre', { key: `code-${index}`, className: 'pl-md-code' }, lines.replace(/\n$/, '')))
+        } else if (segment.trim() !== '') {
+          parts.push(h('p', { key: `text-${index}` }, segment.replace(/\*\*(.+?)\*\*/g, '$1').trim()))
+        }
+      })
+      return parts
+    }
+
+
 
     function OverviewTab() {
       const { api, tr, pick, boot, activeProfile, snapshot, setSnapshot, setBoot, toast, setTab } = useLab()
@@ -2002,7 +2437,9 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'pl-recipe-note' },
                 h('strong', null, pick(recipe.title)),
                 h('span', null, pick(recipe.summary)),
-                h('span', null, `${tr('projects.wiring')}: ${recipeWiring.map((item) => `${item.pi} → ${pick(item.target)}`).join('；')}`),
+                recipeWiring.length
+                  ? h('span', null, `${tr('projects.wiring')}: ${recipeWiring.map((item) => `${item.pi} → ${pick(item.target)}`).join('；')}`)
+                  : null,
                 h('span', null, `${tr('projects.expect')}: ${pick(recipe.expect)}`),
               )
             : null,
@@ -2487,14 +2924,71 @@ window.__ModuleLoader__.load({
 .pl-launcher[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}
 .pl-launcher.is-wide{width:auto;justify-content:flex-start;gap:7px;padding:0 9px}
 .pl-launcher-label{font-size:12px;font-weight:600;white-space:nowrap}
+.pl-chip-btn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.pl-chip-btn:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.pl-chip-btn.is-active{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 
-.pl-overlay{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;pointer-events:auto}
+.pl-back{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.pl-back:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.pl-back kbd{margin-left:2px;padding:1px 5px;border-radius:5px;border:1px solid var(--dsw-alias-border-l1);font:11px ui-monospace,Consolas,monospace;color:var(--dsw-alias-label-secondary)}
+.pl-nav-spacer{flex:1 1 auto;min-height:8px}
+.pl-nav-exit{margin-top:4px;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0 0 9px 9px;padding-top:10px}
+
+.pl-chat{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:16px;height:100%;min-height:0}
+.pl-chat-loading{height:100%;min-height:220px}
+.pl-tab-chat{display:flex;min-height:0;height:100%}
+.pl-tab-chat.is-hidden{display:none}
+.pl-chat-main{display:flex;flex-direction:column;min-height:0;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.pl-chat-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:20px 22px 12px}
+.pl-chat-hero{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:100%;min-height:280px;text-align:center}
+.pl-chat-hero-mark{display:flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:16px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-brand-primary)}
+.pl-chat-hero h2{margin:4px 0 0;font-size:20px;font-weight:650;letter-spacing:-.01em}
+.pl-chat-hero p{margin:0;max-width:520px;color:var(--dsw-alias-label-secondary);font-size:13px}
+.pl-chat-suggestions{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;width:100%;max-width:720px;margin-top:10px}
+.pl-suggestion{padding:10px 12px;border-radius:11px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:1.45;text-align:left;cursor:pointer}
+.pl-suggestion:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+
+.pl-messages{display:flex;flex-direction:column;gap:14px;max-width:860px;margin:0 auto}
+.pl-msg{display:flex;flex-direction:column;gap:5px;padding:11px 14px;border-radius:13px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);min-width:0}
+.pl-msg-user{background:var(--dsw-alias-bg-overlay);border-color:var(--dsw-alias-border-l2)}
+.pl-msg header{display:flex;align-items:baseline;gap:8px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.pl-msg header strong{font-size:12px;color:var(--dsw-alias-label-primary)}
+.pl-msg header time{margin-left:auto;opacity:.7}
+.pl-msg-body{display:flex;flex-direction:column;gap:8px;font-size:13.5px;line-height:1.62;overflow-wrap:anywhere}
+.pl-msg-body p{margin:0;white-space:pre-wrap}
+.pl-md-code{margin:0;padding:9px 11px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow:auto;max-height:320px}
+.pl-msg-typing{flex-direction:row;align-items:center;gap:8px;color:var(--dsw-alias-label-secondary);font-size:12.5px}
+.pl-msg-tools{border:1px dashed var(--dsw-alias-border-l1);border-radius:10px;padding:7px 10px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.pl-msg-tools summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none}
+.pl-msg-tools summary::-webkit-details-marker{display:none}
+.pl-msg-tool-line code{display:block;margin-top:5px;font:11.5px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+
+.pl-composer{border-top:1px solid var(--dsw-alias-border-l1);padding:10px 12px 12px;background:var(--dsw-alias-bg-layer-1)}
+.pl-composer-input{width:100%;min-height:52px;max-height:160px;padding:10px 12px;border-radius:11px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:1.55;resize:none;outline:none}
+.pl-composer-input:focus{border-color:var(--dsw-alias-brand-primary)}
+.pl-composer-bar{display:flex;align-items:center;gap:8px;margin-top:8px}
+.pl-model-picker{position:relative}
+.pl-model-btn{display:inline-flex;align-items:center;gap:6px;height:27px;padding:0 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-model-btn:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.pl-model-menu{position:absolute;left:0;bottom:34px;z-index:6;width:min(300px,calc(100vw - 90px));max-height:min(360px,50vh);overflow:auto;padding:8px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);box-shadow:0 14px 34px var(--dsw-alias-border-l2)}
+.pl-model-menu-head{padding:2px 6px 6px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.pl-model-group{display:flex;flex-direction:column;gap:1px;padding:4px 0}
+.pl-model-group-name{padding:2px 6px;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--dsw-alias-label-secondary)}
+.pl-model-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.pl-model-item:hover{background:var(--dsw-alias-bg-layer-2)}
+.pl-model-item.is-selected{color:var(--dsw-alias-brand-primary);font-weight:600}
+.pl-model-error{padding:2px 6px;font-size:11px;color:var(--dsw-alias-state-warn-primary)}
+
+.pl-chat-side{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto}
+.pl-chat-side-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+
+.pl-overlay{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;pointer-events:auto;z-index:40;isolation:isolate}
 .pl-overlay *{box-sizing:border-box}
 .pl-icon{display:block;flex:none}
 
 .pl-header{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 18px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1)}
 .pl-brand{display:flex;align-items:center;gap:12px;min-width:0}
-.pl-brand-mark{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);border:1px solid var(--dsw-alias-border-l1)}
+.pl-brand-mark{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border:1px solid var(--dsw-alias-border-l1);box-shadow:inset 0 1px 0 var(--dsw-alias-border-l1)}
 .pl-brand-text{display:flex;flex-direction:column;min-width:0}
 .pl-brand-text strong{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-brand-text span{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2505,13 +2999,18 @@ window.__ModuleLoader__.load({
 .pl-nav-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;text-align:left;cursor:pointer;white-space:nowrap}
 .pl-nav-item:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .pl-nav-item.is-active{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);font-weight:600}
-.pl-main{flex:1 1 auto;min-width:0;overflow:auto;padding:20px 24px 32px}
+.pl-main{flex:1 1 auto;min-width:0;overflow:auto;padding:18px 22px 28px;display:flex;flex-direction:column;min-height:0}
+.pl-main > *{flex:0 0 auto}
+.pl-main > .pl-tab-chat:not(.is-hidden){flex:1 1 auto;min-height:0}
 
 .pl-loading{display:flex;align-items:center;justify-content:center;gap:10px;height:220px;color:var(--dsw-alias-label-secondary)}
 
 .pl-console{flex:0 0 auto;display:flex;flex-direction:column;height:186px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
-.pl-console.is-closed{height:40px}
-.pl-console-bar{flex:0 0 40px;display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+.pl-console.is-closed{height:34px}
+.pl-console-bar{flex:0 0 34px;display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+.pl-console-toggle{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;cursor:pointer}
+.pl-console-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.pl-console-count{padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);font-size:10px}
 .pl-console-title{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .pl-console-actions{display:flex;align-items:center;gap:4px}
 .pl-console-body{flex:1 1 auto;overflow:auto;padding:0 12px 10px;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace}
@@ -2527,6 +3026,8 @@ window.__ModuleLoader__.load({
 
 .pl-stack{display:flex;flex-direction:column;gap:16px}
 .pl-tab.is-hidden{display:none}
+.pl-tab{display:block}
+.pl-tab-chat{display:flex}
 .pl-sev{margin-left:6px;padding:0 6px;border-radius:6px;font-size:10.5px;font-weight:600;vertical-align:1px;border:1px solid currentColor;opacity:.85}
 .pl-sev-ok{color:var(--dsw-alias-state-success-primary)}
 .pl-sev-warn{color:var(--dsw-alias-state-warn-primary)}
@@ -2745,12 +3246,16 @@ window.__ModuleLoader__.load({
 @media (max-width: 1080px){
   .pl-split,.pl-split-wide{grid-template-columns:minmax(0,1fr)}
   .pl-create{grid-template-columns:1fr 1fr}
+  .pl-chat{grid-template-columns:minmax(0,1fr)}
+  .pl-chat-side{display:none}
 }
 @media (max-width: 820px){
   .pl-nav{flex-basis:150px;padding:10px 6px}
   .pl-main{padding:14px}
   .pl-form-row{grid-template-columns:1fr}
   .pl-create{grid-template-columns:1fr}
+  .pl-back-label{display:none}
+  .pl-chat-scroll{padding:14px}
 }
 @media (max-width: 640px){
   .pl-nav{flex-basis:58px}
@@ -2790,7 +3295,7 @@ window.__ModuleLoader__.load({
         }
 
         const Launcher = (props) => {
-          const open = useLabOpen()
+          const { open } = useLabOpen()
           const wide = Boolean(props && props.wide)
           return h(
             'button',
@@ -2800,7 +3305,7 @@ window.__ModuleLoader__.load({
               title: tr('app.launcherHint'),
               'aria-label': tr('app.launcherHint'),
               'aria-pressed': open ? 'true' : 'false',
-              onClick: () => setLabOpen(!open),
+              onClick: () => setLabOpen(!open, 'chat'),
             },
             h(Icon, { name: 'chip', size: 18 }),
             wide ? h('span', { className: 'pl-launcher-label' }, tr('app.launcher')) : null,
@@ -2808,17 +3313,22 @@ window.__ModuleLoader__.load({
         }
 
         const Overlay = () => {
-          const open = useLabOpen()
+          const { open, tab: requestedTab, stamp } = useLabOpen()
           const snapshot = useLangState()
           const lang = String((snapshot && snapshot.active) || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en'
           const pick = (value) => (value ? value[lang] || value.zh || '' : '')
           const [boot, setBoot] = React.useState(null)
           const [bootError, setBootError] = React.useState(null)
           const [logs, setLogs] = React.useState([])
-          const [consoleOpen, setConsoleOpen] = React.useState(true)
+          const [consoleOpen, setConsoleOpen] = React.useState(false)
           const [toastState, setToastState] = React.useState(null)
           const [snapshotState, setSnapshotState] = React.useState(null)
-          const [tab, setTab] = React.useState('overview')
+          const [tab, setTab] = React.useState('chat')
+          const overlayRef = React.useRef(null)
+
+          React.useEffect(() => {
+            if (open && requestedTab) setTab(requestedTab)
+          }, [requestedTab, open, stamp])
 
           const pushLog = React.useCallback((entry) => {
             setLogs((current) => [...current.slice(-199), { ...entry, at: Date.now() }])
@@ -2870,10 +3380,35 @@ window.__ModuleLoader__.load({
             const previous = typeof document !== 'undefined' ? document.activeElement : null
             const onKey = (event) => {
               if (event.isComposing || event.keyCode === 229) return
-              if (event.key === 'Escape') setLabOpen(false)
+              if (event.key === 'Escape') {
+                if (event.defaultPrevented) return
+                setLabOpen(false)
+                return
+              }
+              if (event.key !== 'Tab') return
+              const root = overlayRef.current
+              if (!root) return
+              const focusable = root.querySelectorAll('button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])')
+              if (focusable.length === 0) return
+              const first = focusable[0]
+              const last = focusable[focusable.length - 1]
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault()
+                last.focus()
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault()
+                first.focus()
+              }
             }
             window.addEventListener('keydown', onKey)
+            const focusTimer = setTimeout(() => {
+              const root = overlayRef.current
+              if (!root) return
+              const target = root.querySelector('.pl-composer-input') || root.querySelector('.pl-back')
+              if (target && typeof target.focus === 'function') target.focus()
+            }, 30)
             return () => {
+              clearTimeout(focusTimer)
               window.removeEventListener('keydown', onKey)
               try {
                 if (previous && typeof previous.focus === 'function') previous.focus()
@@ -2909,17 +3444,19 @@ window.__ModuleLoader__.load({
           }
 
           const navItems = [
+            { id: 'chat', label: 'nav.chat', icon: 'spark' },
             { id: 'overview', label: 'nav.overview', icon: 'grid' },
             { id: 'connection', label: 'nav.connection', icon: 'plug' },
             { id: 'hardware', label: 'nav.hardware', icon: 'pins' },
             { id: 'toolchain', label: 'nav.toolchain', icon: 'cube' },
             { id: 'projects', label: 'nav.projects', icon: 'code' },
             { id: 'review', label: 'nav.review', icon: 'alert' },
-            { id: 'assistant', label: 'nav.assistant', icon: 'spark' },
+            { id: 'assistant', label: 'nav.assistant', icon: 'external' },
           ]
 
           const connection = activeProfile ? boot.connection?.[activeProfile.id] : null
           const connected = Boolean(connection && connection.ok)
+          const closeLab = () => setLabOpen(false)
 
           return h(
             LangContext.Provider,
@@ -2929,7 +3466,7 @@ window.__ModuleLoader__.load({
               { value: contextValue },
               h(
                 'div',
-                { className: 'pl-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('app.title') },
+                { className: 'pl-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('app.title'), ref: overlayRef },
                 h(
                   'header',
                   { className: 'pl-header' },
@@ -2950,8 +3487,15 @@ window.__ModuleLoader__.load({
                     h(Btn, { kind: 'ghost', size: 'icon', title: tr('common.refresh'), onClick: () => loadBoot() },
                       h(Icon, { name: 'refresh', size: 16 }),
                     ),
-                    h(Btn, { kind: 'ghost', size: 'icon', title: tr('app.close'), onClick: () => setLabOpen(false) },
-                      h(Icon, { name: 'close', size: 16 }),
+                    h('button', {
+                      type: 'button',
+                      className: 'pl-back',
+                      onClick: closeLab,
+                      title: tr('app.backToHarness'),
+                    },
+                      h(Icon, { name: 'arrow', size: 16 }),
+                      h('span', { className: 'pl-back-label' }, tr('app.backToHarness')),
+                      h('kbd', null, 'Esc'),
                     ),
                   ),
                 ),
@@ -2974,6 +3518,16 @@ window.__ModuleLoader__.load({
                         h(Icon, { name: item.icon, size: 16 }),
                         h('span', { className: 'pl-nav-label' }, tr(item.label)),
                       ),
+                    ),
+                    h('div', { className: 'pl-nav-spacer' }),
+                    h('button', {
+                      type: 'button',
+                      className: 'pl-nav-item pl-nav-exit',
+                      onClick: closeLab,
+                      title: tr('app.backToHarness'),
+                    },
+                      h(Icon, { name: 'arrow', size: 16 }),
+                      h('span', { className: 'pl-nav-label' }, tr('app.backToHarness')),
                     ),
                   ),
                   h(
@@ -2999,12 +3553,18 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     { className: 'pl-console-bar' },
-                    h('span', { className: 'pl-console-title' }, h(Icon, { name: 'terminal', size: 14 }), tr('console.title')),
+                    h('button', {
+                      type: 'button',
+                      className: 'pl-console-toggle',
+                      onClick: () => setConsoleOpen(!consoleOpen),
+                      'aria-expanded': consoleOpen ? 'true' : 'false',
+                    },
+                      h(Icon, { name: consoleOpen ? 'close' : 'terminal', size: 13 }),
+                      h('span', null, tr('console.title')),
+                      logs.length ? h('span', { className: 'pl-console-count' }, String(logs.length)) : null,
+                    ),
                     h('div', { className: 'pl-console-actions' },
                       h(Btn, { size: 'sm', kind: 'ghost', onClick: () => setLogs([]) }, tr('console.clear')),
-                      h(Btn, { size: 'sm', kind: 'ghost', onClick: () => setConsoleOpen(!consoleOpen) },
-                        consoleOpen ? tr('console.hide') : tr('console.show'),
-                      ),
                     ),
                   ),
                   consoleOpen
@@ -3035,6 +3595,7 @@ window.__ModuleLoader__.load({
         function TabPanels() {
           const { tab } = useLab()
           const panels = [
+            ['chat', ChatTab],
             ['overview', OverviewTab],
             ['connection', ConnectionTab],
             ['hardware', HardwareTab],
@@ -3051,7 +3612,7 @@ window.__ModuleLoader__.load({
                 'div',
                 {
                   key: id,
-                  className: id === tab ? 'pl-tab' : 'pl-tab is-hidden',
+                  className: `pl-tab pl-tab-${id}${id === tab ? '' : ' is-hidden'}`,
                   'aria-hidden': id === tab ? undefined : 'true',
                 },
                 h(Component),
@@ -3060,8 +3621,28 @@ window.__ModuleLoader__.load({
           )
         }
 
+        const ComposerButton = (props) => {
+          const { open } = useLabOpen()
+          if (props && props.sessionId) labSessionId = String(props.sessionId)
+          return h(
+            'button',
+            {
+              type: 'button',
+              className: `pl-chip-btn${open ? ' is-active' : ''}`,
+              title: tr('dock.hint'),
+              'aria-label': tr('dock.open'),
+              onClick: () => setLabOpen(true, 'chat'),
+            },
+            h(Icon, { name: 'chip', size: 14 }),
+            h('span', null, tr('app.launcher')),
+          )
+        }
+
         ctx.slots.inject('sidebar.footer.action', () =>
           ctx.slots.register({ name: 'sidebar.footer.action', id: LAUNCHER_ID, order: 5, label: () => tr('app.launcher') }, Launcher),
+        )
+        ctx.slots.inject('conversation.composer.dock', () =>
+          ctx.slots.register({ name: 'conversation.composer.dock', id: DOCK_ID, order: 4 }, ComposerButton),
         )
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({ name: 'shell.overlay', id: OVERLAY_ID, order: -100 }, Overlay),
